@@ -418,10 +418,32 @@ async function fetchStooq(s,interval){
   if(iv==="5")cs=aggregateCandles(cs,interval);
   return cs;
 }
-async function fetchAnyOHLC(s,interval){return symKind(s)==="stooq"?fetchStooq(s,interval):fetchOHLC(s,interval)}
+/* ---- Yahoo chart API (primary for forex/stocks; verified live 2026-12-17) ---- */
+const YAHOO_SYM={EURUSD:"EURUSD=X",GBPUSD:"GBPUSD=X",USDJPY:"USDJPY=X",XAUUSD:"GC=F",SPY:"SPY",NVDA:"NVDA",AAPL:"AAPL"};
+function yahooParams(interval){
+  if(interval<=1)return["1m","1d"];if(interval<=5)return["5m","5d"];if(interval<=15)return["15m","1mo"];
+  if(interval<=30)return["30m","1mo"];if(interval<=60)return["60m","3mo"];if(interval<=240)return["60m","6mo"];
+  if(interval<=1440)return["1d","1y"];return["1wk","5y"];
+}
+async function fetchYahoo(s,interval){
+  const ys=YAHOO_SYM[s];if(!ys)throw new Error("no yahoo symbol for "+s);
+  const[iv,rg]=yahooParams(interval);
+  const url=`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ys)}?interval=${iv}&range=${rg}`;
+  const r=await fetch(url);if(!r.ok)throw new Error("Yahoo HTTP "+r.status);
+  const j=await r.json();const res=j&&j.chart&&j.chart.result&&j.chart.result[0];
+  if(!res||!res.timestamp)throw new Error("Yahoo: no data");
+  const q=res.indicators.quote[0];const out=[];
+  for(let i=0;i<res.timestamp.length;i++){const c=q.close[i];if(c==null)continue;out.push({t:res.timestamp[i],o:q.open[i]??c,h:q.high[i]??c,l:q.low[i]??c,c})}
+  if(!out.length)throw new Error("Yahoo: no candles");
+  return interval===240?aggregateCandles(out,240):out;
+}
+async function fetchAnyOHLC(s,interval){
+  if(symKind(s)!=="stooq")return fetchOHLC(s,interval);
+  try{return await fetchYahoo(s,interval)}catch(e){return fetchStooq(s,interval)}
+}
 async function fetchAnyPrice(s){
   if(symKind(s)!=="stooq")return fetchTicker(s);
-  const cs=await fetchStooq(s,1440);return cs[cs.length-1].c;
+  const cs=await fetchAnyOHLC(s,1440);return cs[cs.length-1].c;
 }
 let histInflight=false,histRetryMs=5000;
 async function loadHist(){
