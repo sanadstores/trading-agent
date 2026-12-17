@@ -790,18 +790,22 @@ function draw(){
   /* EMAs */
   const cl=allCandles.map(c=>c.c);
   [["#a3e635",ema(cl,9)],["#f5b301",ema(cl,21)],["#38bdf8",ema(cl,50)]].forEach(([col,e],ei)=>{x.strokeStyle=col;x.lineWidth=ei===0?1.1:1.6;x.beginPath();let started=false;e.forEach((v,i)=>{if(i<off)return;const px=X(i-off);if(!started){x.moveTo(px,Y(v));started=true}else x.lineTo(px,Y(v))});x.stroke();x.lineWidth=1});
-  /* label helper: inside plot, staggered per side so labels never stack on each other */
-  const usedYL=[],usedYR=[];
-  function label(text,color,y,alignRight){
-    const usedY=alignRight?usedYR:usedYL;
-    let yy=Math.max(12,Math.min(plotH-4,y));
-    let guard=0;
-    while(guard++<20){const clash=usedY.find(u=>Math.abs(u-yy)<16);if(clash==null)break;yy=clash+16;if(yy>plotH-4){yy=Math.max(12,Math.min(...usedY)-16);break}}
-    yy=Math.max(12,Math.min(plotH-4,yy));usedY.push(yy);
-    x.font="bold 11px system-ui";const tw=x.measureText(text).width;
-    const lx=alignRight?plotW-tw-10:6;
-    x.fillStyle="rgba(11,14,20,.88)";x.fillRect(lx-3,yy-11,tw+6,15);
-    x.fillStyle=color;x.textAlign="left";x.fillText(text,lx,yy);
+  /* label helper: queued, drawn LAST (after every line) on opaque chips so no line strikes through text; staggered per side */
+  const usedYL=[],usedYR=[],labelQueue=[];
+  function label(text,color,y,alignRight){labelQueue.push([text,color,y,alignRight])}
+  function flushLabels(){
+    for(const [text,color,y,alignRight] of labelQueue){
+      const usedY=alignRight?usedYR:usedYL;
+      let yy=Math.max(12,Math.min(plotH-4,y));
+      let guard=0;
+      while(guard++<24){const clash=usedY.find(u=>Math.abs(u-yy)<17);if(clash==null)break;yy=clash+17;if(yy>plotH-4){yy=Math.max(12,Math.min(...usedY)-17);break}}
+      yy=Math.max(12,Math.min(plotH-4,yy));usedY.push(yy);
+      x.font="bold 11px system-ui";const tw=x.measureText(text).width;
+      const lx=alignRight?plotW-tw-10:6;
+      x.fillStyle="#0b0e14";x.fillRect(lx-3,yy-11,tw+6,16);
+      x.strokeStyle=color;x.lineWidth=1;x.strokeRect(lx-3,yy-11,tw+6,16);
+      x.fillStyle=color;x.textAlign="left";x.fillText(text,lx,yy);
+    }
   }
   if(a){
     /* Donchian S/R */
@@ -835,6 +839,7 @@ function draw(){
       label(txt,col,Y(v)-4,false);
     });
   }
+  flushLabels();
 }
 window.addEventListener("resize",draw);
 /* ============ TradingView EURUSD widget ============ */
