@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
+<title>إيجنت التداول</title>
+<link rel="manifest" href="manifest.json">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0e14;color:#e8ecf3;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:10px;max-width:560px;margin:auto}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chip{background:#171c28;border:1px solid #26304a;color:#cdd6e8;border-radius:20px;padding:7px 12px;font-size:13px;cursor:pointer}
+.chip.on{background:#f5b301;color:#111;border-color:#f5b301;font-weight:700}
+#price{font-size:34px;font-weight:800;direction:ltr;text-align:left}
+#price.up{color:#22c55e}#price.dn{color:#ef4444}
+.live{color:#22c55e;font-size:12px}
+.live b{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;animation:p 1s infinite}
+@keyframes p{50%{opacity:.25}}
+canvas{width:100%;background:#0e1220;border:1px solid #1e2740;border-radius:12px}
+.card{background:#111627;border:1px solid #1e2740;border-radius:12px;padding:10px;margin-top:10px}
+.big{font-size:22px;font-weight:800}
+small{color:#8b96b0}
+#log{max-height:220px;overflow:auto;font-size:13px;line-height:1.9}
+#log div{border-bottom:1px solid #1a2136;padding:3px 0}
+.btn{display:block;text-align:center;background:#f5b301;color:#111;font-weight:800;border-radius:12px;padding:13px;text-decoration:none;margin-top:8px}
+.btn2{background:#1d2742;color:#e8ecf3}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
+input{width:100%;background:#0e1220;border:1px solid #26304a;color:#fff;border-radius:10px;padding:11px;font-size:15px}
+#chat div{margin:6px 0;padding:8px 10px;border-radius:10px;font-size:14px;line-height:1.7}
+.me{background:#1d2742}.ag{background:#14251a}
+</style>
+</head>
+<body>
+<div class="row" id="syms"></div>
+<div class="row" style="justify-content:space-between;margin-top:8px">
+  <div id="price">—</div>
+  <div class="live"><b></b> <span id="liveTxt">لايف</span><br><small id="clock"></small></div>
+</div>
+<div class="row" id="tfs" style="margin:8px 0"></div>
+<canvas id="cv" height="300"></canvas>
+<div class="card">
+  <div class="grid">
+    <div><small>الاتجاه</small><div class="big" id="trend">—</div></div>
+    <div><small>الزخم</small><div class="big" id="score">—</div></div>
+    <div><small>القرار</small><div class="big" id="dec">—</div></div>
+  </div>
+  <div class="grid" style="margin-top:8px">
+    <div><small>دعم</small><div id="sup">—</div></div>
+    <div><small>مقاومة</small><div id="res">—</div></div>
+    <div><small>صفقات تجريبية</small><div id="paper">0</div></div>
+  </div>
+</div>
+<div class="card"><b>بيعمل إيه دلوقتي</b><div id="log"></div></div>
+<div class="card">
+  <b>اتكلم معاه</b>
+  <div id="chat"></div>
+  <div class="row" style="margin-top:6px"><input id="msg" placeholder="اكتب…"><button class="chip on" onclick="send()">ابعت</button></div>
+</div>
+<a class="btn" href="SanadTradingAgent_ema_trend.mq5" download>⬇ بوت MT5</a>
+<a class="btn btn2" href="SanadMomentumScore.mq5" download>⬇ مؤشر MT5</a>
+<div class="card"><small>فوريكس وأسهم لايف:</small><div id="tv" style="height:380px;margin-top:6px"></div></div>
+<script src="https://s3.tradingview.com/tv.js"></script>
+<script>
+const SYMS=[["XBT/USD","بيتكوين"],["ETH/USD","إيثيريوم"],["SOL/USD","سولانا"],["PAXG/USD","ذهب"],["XRP/USD","XRP"],["ADA/USD","كاردانو"]];
+const TFS=[[1,"1د"],[5,"5د"],[15,"15د"],[60,"ساعة"],[240,"4س"],[1440,"يوم"],[10080,"أسبوع"]];
+let sym="XBT/USD",tf=15,candles=[],ws=null,lastPx=null,paper=0,openTrade=null;
+const $=id=>document.getElementById(id);
+SYMS.forEach(([s,n])=>{const b=document.createElement("button");b.className="chip"+(s==sym?" on":"");b.textContent=n;b.onclick=()=>{sym=s;document.querySelectorAll("#syms .chip").forEach(x=>x.classList.remove("on"));b.classList.add("on");start()};$("syms").appendChild(b)});
+TFS.forEach(([t,n])=>{const b=document.createElement("button");b.className="chip"+(t==tf?" on":"");b.textContent=n;b.onclick=()=>{tf=t;document.querySelectorAll("#tfs .chip").forEach(x=>x.classList.remove("on"));b.classList.add("on");start()};$("tfs").appendChild(b)});
+function log(t){const d=document.createElement("div");d.textContent=new Date().toLocaleTimeString("ar-EG")+" — "+t;$("log").prepend(d)}
+async function loadHist(){try{const r=await fetch(`https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(sym.replace("/",""))}&interval=${tf}`);const j=await r.json();const key=Object.keys(j.result).find(k=>k!="last");candles=j.result[key].slice(-120).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));draw();analyze()}catch(e){log("خطأ اتصال: "+e.message);setTimeout(loadHist,5000)}}
+function start(){if(ws)ws.close();loadHist();ws=new WebSocket("wss://ws.kraken.com/v2");
+ws.onopen=()=>{ws.send(JSON.stringify({method:"subscribe",params:{channel:"ohlc",symbol:[sym],interval:tf}}));ws.send(JSON.stringify({method:"subscribe",params:{channel:"ticker",symbol:[sym]}}))};
+ws.onmessage=e=>{const m=JSON.parse(e.data);if(!m.data)return;const d=m.data[0];
+if(m.channel=="ticker"){const px=d.last;const p=$("price");p.textContent=px.toLocaleString("en-US",{maximumFractionDigits:2});p.className=px>=(lastPx||px)?"up":"dn";lastPx=px;$("clock").textContent=new Date().toLocaleTimeString("ar-EG");
+if(candles.length){const c=candles[candles.length-1];c.c=px;c.h=Math.max(c.h,px);c.l=Math.min(c.l,px);draw()}checkTrade(px);return}
+if(m.channel=="ohlc"){const c={t:Math.floor(new Date(d.interval_begin).getTime()/1000),o:+d.open,h:+d.high,l:+d.low,c:+d.close};
+if(candles.length&&candles[candles.length-1].t==c.t)candles[candles.length-1]=c;else{candles.push(c);if(candles.length>140)candles.shift();log("شمعة جديدة");analyze()}draw()}};
+ws.onclose=()=>{setTimeout(start,2000)}}
+function ema(a,n){const k=2/(n+1);let e=a[0];const o=[e];for(let i=1;i<a.length;i++){e=a[i]*k+e*(1-k);o.push(e)}return o}
+function analyze(){if(candles.length<55)return;const cl=candles.map(c=>c.c);const e9=ema(cl,9),e21=ema(cl,21),e50=ema(cl,50);const i=cl.length-1;
+const tr=e21[i]>e50[i]?"صاعد ↑":"هابط ↓";$("trend").textContent=tr;
+let g=0,l=0;for(let j=i-13;j<=i;j++){const d=cl[j]-cl[j-1];d>0?g+=d:l-=d}const rsi=100-100/(1+(g/(l||1e-9)));
+const sc=Math.round(Math.max(-100,Math.min(100,((e21[i]-e50[i])/cl[i])*4000+((rsi-50))*1.2)));$("score").textContent=sc;
+const hi=Math.max(...candles.slice(-30).map(c=>c.h)),lo=Math.min(...candles.slice(-30).map(c=>c.l));$("sup").textContent=lo.toFixed(2);$("res").textContent=hi.toFixed(2);
+let dec="انتظار ⏸";if(sc>35&&e9[i]>e21[i])dec="شراء 🟢";if(sc<-35&&e9[i]<e21[i])dec="بيع 🔴";$("dec").textContent=dec;
+if(dec!="انتظار ⏸"&&!openTrade){const px=cl[i];const risk=Math.abs(hi-lo)/30;openTrade={side:dec.includes("شراء")?1:-1,entry:px,stop:px-(dec.includes("شراء")?1:-1)*risk*1.5,tp:px+(dec.includes("شراء")?1:-1)*risk*3};paper++;$("paper").textContent=paper;log("فتح صفقة تجريبية "+dec+" @ "+px.toFixed(2))}
+log("تحليل: "+tr+" | زخم "+sc+" | "+dec)}
+function checkTrade(px){if(!openTrade)return;const t=openTrade;const hitTp=t.side>0?px>=t.tp:px<=t.tp;const hitSl=t.side>0?px<=t.stop:px>=t.stop;
+if(hitTp||hitSl){log((hitTp?"✅ هدف":"❌ وقف")+" صفقة تجريبية @ "+px.toFixed(2));openTrade=null;analyze()}}
+function draw(){const cv=$("cv");const dpr=devicePixelRatio||1;const W=cv.clientWidth;cv.width=W*dpr;cv.height=300*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
+if(!candles.length)return;const hi=Math.max(...candles.map(c=>c.h)),lo=Math.min(...candles.map(c=>c.l)),pad=(hi-lo)*.08||1;const Y=v=>290-((v-lo+pad)/((hi-lo)+2*pad))*280;const w=W/candles.length;
+candles.forEach((c,i)=>{const up=c.c>=c.o;x.strokeStyle=x.fillStyle=up?"#22c55e":"#ef4444";const cx=i*w+w/2;x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();x.fillRect(i*w+1,Y(Math.max(c.o,c.c)),Math.max(w-2,1),Math.max(Math.abs(Y(c.o)-Y(c.c)),1))});
+const cl=candles.map(c=>c.c);[["#f5b301",ema(cl,21)],["#38bdf8",ema(cl,50)]].forEach(([col,e])=>{x.strokeStyle=col;x.lineWidth=1.5;x.beginPath();e.forEach((v,i)=>{const px=i*w+w/2;i?x.lineTo(px,Y(v)):x.moveTo(px,Y(v))});x.stroke()});
+const hi30=Math.max(...candles.slice(-30).map(c=>c.h)),lo30=Math.min(...candles.slice(-30).map(c=>c.l));
+x.strokeStyle="#ef4444";x.setLineDash([5,4]);x.beginPath();x.moveTo(0,Y(hi30));x.lineTo(W,Y(hi30));x.stroke();x.strokeStyle="#22c55e";x.beginPath();x.moveTo(0,Y(lo30));x.lineTo(W,Y(lo30));x.stroke();x.setLineDash([]);
+if(openTrade){x.strokeStyle="#fff";x.beginPath();x.moveTo(0,Y(openTrade.entry));x.lineTo(W,Y(openTrade.entry));x.stroke()}}
+setInterval(()=>{if(candles.length)analyze()},60000);
+function send(){const m=$("msg").value.trim();if(!m)return;$("msg").value="";const d=document.createElement("div");d.className="me";d.textContent=m;$("chat").appendChild(d);
+const a=document.createElement("div");a.className="ag";a.textContent="شايف "+$("trend").textContent+"، الزخم "+$("score").textContent+"، قراري: "+$("dec").textContent+". الدعم "+$("sup").textContent+" والمقاومة "+$("res").textContent+".";$("chat").appendChild(a)}
+try{new TradingView.widget({container_id:"tv",symbol:"FX:EURUSD",interval:"15",theme:"dark",locale:"ar",autosize:true,hide_side_toolbar:false,allow_symbol_change:true})}catch(e){}
+start();log("الإيجنت بدأ — مراقبة لايف");
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
