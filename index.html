@@ -91,7 +91,7 @@ pre#selftest{white-space:pre-wrap;font-size:12px;direction:ltr;text-align:left;b
   <div class="grid" style="margin-top:8px">
     <div><small>دعم</small><div class="num" id="sup">—</div></div>
     <div><small>مقاومة</small><div class="num" id="res">—</div></div>
-    <div><small>ورقي: مفتوح/مقفول</small><div class="num" id="paper">0/0</div></div>
+    <div><small style="white-space:nowrap;font-size:11px">ورقي مفتوح/مقفول</small><div class="num" id="paper">0/0</div></div>
   </div>
 </div>
 
@@ -576,7 +576,7 @@ function renderLearned(){
 }
 $("lf").addEventListener("change",async e=>{
   const f=e.target.files[0];if(!f)return;
-  if(f.size>2*1024*1024){logAct("الملف أكبر من 2MB — اترفض");alert("الملف أكبر من 2MB");return}
+  if(f.size>2*1024*1024){logAct("الملف أكبر من 2MB — اترفض");$("learned").innerHTML=`<div class="neg">الملف «${f.name.replace(/</g,"&lt;")}» أكبر من 2MB — اترفض. الحد الأقصى 2MB.</div>`+$("learned").innerHTML;return}
   const txt=await f.text();const words=txt.split(/\s+/).filter(Boolean).length;
   const points=extractPoints(txt);
   S.learned.unshift({name:f.name,words,points,ts:Date.now()});S.learned=S.learned.slice(0,20);save();renderLearned();
@@ -590,7 +590,10 @@ function renderDownloads(){
   <button class="btnSm" data-copy="${f}">نسخ الكود</button></div>`).join("");
   DL.forEach(([f],i)=>{fetch(f,{method:"HEAD"}).then(r=>{const len=r.headers.get("content-length");if(len)$("sz"+i).textContent=(len/1024).toFixed(1)+" KB · "+len+" بايت"}).catch(()=>{})});
   $("dlBox").querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{
-    try{const txt=await(await fetch(b.dataset.copy)).text();await navigator.clipboard.writeText(txt);b.textContent="اتنسخ ✅";setTimeout(()=>b.textContent="نسخ الكود",2000)}
+    try{const txt=await(await fetch(b.dataset.copy)).text();
+      try{await navigator.clipboard.writeText(txt)}
+      catch(e1){const ta=document.createElement("textarea");ta.value=txt;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.focus();ta.select();const ok=document.execCommand("copy");ta.remove();if(!ok)throw e1}
+      b.textContent="اتنسخ ✅";setTimeout(()=>b.textContent="نسخ الكود",2000)}
     catch(e){b.textContent="النسخ فشل — نزّل الملف";setTimeout(()=>b.textContent="نسخ الكود",2500)}
   });
 }
@@ -610,12 +613,12 @@ function draw(){
   let hi=Math.max(...candles.map(c=>c.h)),lo=Math.min(...candles.map(c=>c.l));
   const t=openTradeFor(sym);
   if(t){hi=Math.max(hi,t.tp,t.stop,t.entry);lo=Math.min(lo,t.tp,t.stop,t.entry)}
-  const pad=(hi-lo)*0.07||1;hi+=pad;lo-=pad;
+  const pad=(hi-lo)*0.07||1;hi+=pad*1.6;lo-=pad;
   const Y=v=>plotH-((v-lo)/(hi-lo))*plotH;
   const w=plotW/candles.length;const X=i=>i*w+w/2;
   /* grid + price axis */
   x.font="11px system-ui";x.textAlign="left";
-  for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4;const y=Y(v);x.strokeStyle="#1a2136";x.beginPath();x.moveTo(0,y);x.lineTo(plotW,y);x.stroke();x.fillStyle="#8b96b0";x.fillText(fmtPx(v),plotW+4,y+3)}
+  for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4;const y=Y(v);x.strokeStyle="#1a2136";x.beginPath();x.moveTo(0,y);x.lineTo(plotW,y);x.stroke();if(lastPx!=null&&Math.abs(Y(lastPx)-y)<13)continue;x.fillStyle="#8b96b0";x.fillText(fmtPx(v),plotW+4,Math.max(11,Math.min(plotH-3,y+3)))}
   /* time axis */
   x.textAlign="center";x.fillStyle="#8b96b0";
   const fmtAxis=ts=>tf>=1440?dtfD.format(new Date(ts*1000)).slice(0,5):fmtT(ts*1000);
@@ -628,7 +631,7 @@ function draw(){
   const off=allCandles.length-candles.length;
   /* EMAs */
   const cl=allCandles.map(c=>c.c);
-  [["#f5b301",ema(cl,21)],["#38bdf8",ema(cl,50)]].forEach(([col,e])=>{x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();let started=false;e.forEach((v,i)=>{if(i<off)return;const px=X(i-off);if(!started){x.moveTo(px,Y(v));started=true}else x.lineTo(px,Y(v))});x.stroke();x.lineWidth=1});
+  [["#a3e635",ema(cl,9)],["#f5b301",ema(cl,21)],["#38bdf8",ema(cl,50)]].forEach(([col,e],ei)=>{x.strokeStyle=col;x.lineWidth=ei===0?1.1:1.6;x.beginPath();let started=false;e.forEach((v,i)=>{if(i<off)return;const px=X(i-off);if(!started){x.moveTo(px,Y(v));started=true}else x.lineTo(px,Y(v))});x.stroke();x.lineWidth=1});
   /* label helper: inside plot, staggered */
   const usedY=[];
   function label(text,color,y,alignRight){
@@ -656,14 +659,15 @@ function draw(){
     /* Gann 1x1 */
     if(a.gann){const gi=a.gann.fromI-off;if(gi>=0){const endI=candles.length-1;const endV=a.gann.fromV+a.gann.slope*(allCandles.length-1-a.gann.fromI);
       x.strokeStyle="#f472b6";x.setLineDash([2,3]);x.beginPath();x.moveTo(X(gi),Y(a.gann.fromV));x.lineTo(X(endI),Y(endV));x.stroke();x.setLineDash([]);
-      label(a.gann.label,"#f472b6",Y(endV)+14,true)}}
-    if(a.liq)label(a.liq.kind==="highs"?"سيولة: قمم متساوية — وقفات فوقها":"سيولة: قيعان متساوية — وقفات تحتها","#f5b301",Y(a.liq.v)-6,false);
-    label("EMA21 "+fmtPx(a.e21)+" — اتجاه قصير","#f5b301",14,false);
-    label("EMA50 "+fmtPx(a.e50)+" — اتجاه رئيسي","#38bdf8",30,false);
+      label(a.gann.label+(a.gannVal!=null?" عند "+fmtPx(a.gannVal):""),"#f472b6",Y(endV)+14,true)}}
+    if(a.liq)label((a.liq.kind==="highs"?"سيولة: قمم متساوية — وقفات فوقها":"سيولة: قيعان متساوية — وقفات تحتها")+" عند "+fmtPx(a.liq.v),"#f5b301",Y(a.liq.v)-6,false);
+    label("EMA9 "+fmtPx(a.e9)+" — سريع","#a3e635",14,false);
+    label("EMA21 "+fmtPx(a.e21)+" — اتجاه قصير","#f5b301",30,false);
+    label("EMA50 "+fmtPx(a.e50)+" — اتجاه رئيسي","#38bdf8",46,false);
   }
   /* last price line */
   if(lastPx!=null){x.strokeStyle="rgba(232,236,243,.5)";x.setLineDash([3,3]);x.beginPath();x.moveTo(0,Y(lastPx));x.lineTo(plotW,Y(lastPx));x.stroke();x.setLineDash([]);
-    x.fillStyle="#e8ecf3";x.font="bold 11px system-ui";x.textAlign="left";x.fillText(fmtPx(lastPx),plotW+4,Y(lastPx)+3)}
+    x.fillStyle="#e8ecf3";x.font="bold 11px system-ui";x.textAlign="left";x.fillText(fmtPx(lastPx),plotW+4,Math.max(11,Math.min(plotH-3,Y(lastPx)+3)))}
   /* trade lines + labels inside plot, staggered */
   if(t){
     [["#ffffff",t.entry,"دخول "+fmtPx(t.entry)],["#22c55e",t.tp,"هدف "+fmtPx(t.tp)],["#ef4444",t.stop,"وقف "+fmtPx(t.stop)]].forEach(([col,v,txt])=>{
@@ -678,7 +682,7 @@ try{new TradingView.widget({container_id:"tv",symbol:"FX:EURUSD",interval:"15",t
 /* ============ boot ============ */
 renderLog();renderChat();renderLearned();renderInventions();renderHistory();renderDownloads();renderRisk();try{renderMarket()}catch(e){}
 $("paper").textContent=S.openTrades.length+"/"+S.closedTrades.length;
-(async()=>{await catchUp();start();logAct("الإيجنت بدأ — مراقبة لايف على "+symLabel(sym))})();
+(async()=>{await catchUp();start();const _st=S.activity.find(a=>a.text.startsWith("الإيجنت بدأ"));if(!_st||Date.now()-_st.ts>600000)logAct("الإيجنت بدأ — مراقبة لايف على "+symLabel(sym))})();
 setInterval(()=>{S.lastVisit=Date.now();save()},30000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){S.lastVisit=Date.now();save()}else{(async()=>{await catchUp();if(Date.now()-lastUpdateTs>10000)start()})()}});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
