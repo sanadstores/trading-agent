@@ -62,6 +62,7 @@ pre#selftest{white-space:pre-wrap;font-size:12px;direction:ltr;text-align:left;b
 <div class="hdr">
   <b style="font-size:17px">💪 إيجنت التداول</b>
   <span class="mkt" id="mktCrypto">كريبتو: لايف 24/7 🟢</span>
+  <span class="mkt" id="mktFX">فوريكس: …</span>
   <span class="mkt" id="mktUS">أمريكا: …</span>
 </div>
 <div id="awayBox"></div>
@@ -149,7 +150,8 @@ pre#selftest{white-space:pre-wrap;font-size:12px;direction:ltr;text-align:left;b
 <div class="card">
   <h3>علّمه ملف</h3>
   <small>بيقبل .txt / .md / .csv / .json / .mq5 لحد 2MB. بيستخرج نقاط فيها أرقام وكلمات تداول وبيحفظها — مش بيغيّر الاستراتيجية لوحده.</small>
-  <input type="file" id="lf" accept=".txt,.md,.csv,.json,.mq5" style="margin-top:6px">
+  <input type="file" id="lf" accept=".txt,.md,.csv,.json,.mq5,text/plain,text/markdown,text/csv,application/json" style="margin-top:6px">
+  <div id="learnMsg" style="font-size:13px;line-height:1.9;margin-top:4px"></div>
   <div id="learned" style="font-size:13px;line-height:1.9;margin-top:6px"></div>
 </div>
 
@@ -169,8 +171,8 @@ pre#selftest{white-space:pre-wrap;font-size:12px;direction:ltr;text-align:left;b
 </div>
 
 <div class="card">
-  <h3>شارت فوريكس EURUSD (ودجت TradingView — عرض بس)</h3>
-  <small>تحليل الإيجنت شغال على رموز الكريبتو والذهب فوق. الفوريكس والأسهم بيغطيهم وكيل السيرفر في مساحة Muse.</small>
+  <h3>شارت فوريكس EURUSD (ودجت TradingView — مرجع عرض)</h3>
+  <small>تحليل الإيجنت شغال دلوقتي على الفوريكس والأسهم من الشيبس فوق (EURUSD/GBPUSD/USDJPY/XAUUSD/SPY/NVDA/AAPL — بيانات Stooq). الودجت ده مرجع بصري بس.</small>
   <div id="tv" style="height:380px;margin-top:6px"></div>
 </div>
 <pre id="selftest"></pre>
@@ -178,11 +180,18 @@ pre#selftest{white-space:pre-wrap;font-size:12px;direction:ltr;text-align:left;b
 <script>
 "use strict";
 /* ============ constants ============ */
-const SYMS=[["XBT/USD","بيتكوين BTC"],["ETH/USD","إيثيريوم ETH"],["SOL/USD","سولانا SOL"],["XRP/USD","XRP"],["ADA/USD","كاردانو ADA"],["PAXG/USD","ذهب PAXG"]];
+/* [id, label, source, stooqCode?] — kraken = WS live, stooq = polled CSV (forex/US stocks/gold) */
+const SYMS=[
+["XBT/USD","بيتكوين BTC","kraken"],["ETH/USD","إيثيريوم ETH","kraken"],["SOL/USD","سولانا SOL","kraken"],["XRP/USD","XRP","kraken"],["ADA/USD","كاردانو ADA","kraken"],["PAXG/USD","ذهب PAXG","kraken"],
+["EURUSD","يورو/دولار EURUSD","stooq","eurusd"],["GBPUSD","جنيه/دولار GBPUSD","stooq","gbpusd"],["USDJPY","دولار/ين USDJPY","stooq","usdjpy"],["XAUUSD","ذهب XAUUSD","stooq","xauusd"],
+["SPY","S&P 500 ‏SPY","stooq","spy.us"],["NVDA","إنفيديا NVDA","stooq","nvda.us"],["AAPL","آبل AAPL","stooq","aapl.us"]];
+const symKind=s=>{const f=SYMS.find(x=>x[0]===s);return f?f[2]:"kraken"};
+const stooqCode=s=>{const f=SYMS.find(x=>x[0]===s);return f?f[3]:null};
+const isStock=s=>["SPY","NVDA","AAPL"].includes(s);
 const TFS=[[1,"1د"],[5,"5د"],[15,"15د"],[30,"30د"],[60,"ساعة"],[240,"4س"],[1440,"يوم"],[10080,"أسبوع"]];
 const $=id=>document.getElementById(id);
 const pairOf=s=>s.replace("/","");
-const fmtPx=v=>v==null||!isFinite(v)?"—":(+v).toLocaleString("en-US",{maximumFractionDigits:v<10?4:2});
+const fmtPx=v=>v==null||!isFinite(v)?"—":(+v).toLocaleString("en-US",{maximumFractionDigits:Math.abs(v)<2?5:Math.abs(v)<10?4:2});
 const fmtR=r=>(r>=0?"+":"")+r.toFixed(2)+"R";
 /* ============ Dubai time helpers ============ */
 const dtfT=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dubai",hour:"2-digit",minute:"2-digit",hour12:false});
@@ -204,6 +213,20 @@ function usMarketStatus(now){
   let closes=null;
   if(open){let t=new Date(now.getTime());t.setSeconds(0,0);const rem=t.getMinutes()%15;t.setMinutes(t.getMinutes()+(rem===0?15:15-rem));for(let i=0;i<60;i++){const q=etParts(t);if(q.hour*60+q.minute>=960){closes=t;break}t=new Date(t.getTime()+15*60000)}}
   return{open,next,closes};
+}
+/* Forex/gold: open Sun 17:00 ET -> Fri 17:00 ET (approx, holidays not accounted) */
+function forexMarketStatus(now){
+  const p=etParts(now);const mins=p.hour*60+p.minute;const wd=p.weekday;
+  let open=false;
+  if(["Mon","Tue","Wed","Thu"].includes(wd))open=true;
+  else if(wd==="Fri")open=mins<1020;
+  else if(wd==="Sun")open=mins>=1020;
+  return{open};
+}
+function marketStatusFor(s){
+  if(symKind(s)==="kraken")return{open:true,kind:"crypto"};
+  if(isStock(s)){const u=usMarketStatus(new Date());return{open:u.open,kind:"stock",next:u.next,closes:u.closes}}
+  const f=forexMarketStatus(new Date());return{open:f.open,kind:"forex"};
 }
 /* ============ pure math ============ */
 function ema(a,n){if(!a.length)return[];const k=2/(n+1);let e=a[0];const o=[e];for(let i=1;i<a.length;i++){e=a[i]*k+e*(1-k);o.push(e)}return o}
@@ -302,6 +325,20 @@ function extractPoints(text){
   if(!pts.length)text.split(/\r?\n/).forEach(line=>{const t=line.trim();if(t.length>=15&&pts.length<5)pts.push(t.slice(0,140))});
   return pts;
 }
+const TRADE_TERMS=["ema","rsi","macd","atr","stochastic","bollinger","fibonacci","gann","donchian","liquidity","breakout","trend","support","resistance","stop","target","risk","entry","exit","backtest","strategy","وقف","هدف","مخاطرة","اتجاه","دعم","مقاومة","سيولة","كسر","استراتيجية","باك تست","دخول","خروج","جان"];
+function extractLearnings(text){
+  const words=text.split(/\s+/).filter(Boolean).length;
+  const low=text.toLowerCase();
+  const counts=TRADE_TERMS.map(term=>({term,n:(low.split(term).length-1)})).filter(x=>x.n>0).sort((a,b)=>b.n-a.n);
+  const keywords=counts.slice(0,8).map(x=>x.term+"×"+x.n);
+  const mentions=[];
+  const emaPeriods=[...new Set([...text.matchAll(/ema\D{0,4}(\d{1,3})/gi)].map(m=>m[1]))].slice(0,6);
+  if(emaPeriods.length)mentions.push("فترات EMA: "+emaPeriods.join("، "));
+  const rsiM=text.match(/rsi\D{0,4}(\d{1,3})/i);if(rsiM)mentions.push("RSI "+rsiM[1]);
+  const rrM=text.match(/(\d(?:\.\d)?)\s*:\s*1|risk\D{0,12}(\d+(?:\.\d+)?)\s*%/i);if(rrM)mentions.push("مخاطرة/عائد مذكورة: "+rrM[0].slice(0,30));
+  if(/input\s+(double|int)/.test(text))mentions.push("ملف MT5 فيه مدخلات (input) قابلة للضبط");
+  return{words,keywords,mentions,points:extractPoints(text)};
+}
 /* ============ state (localStorage) ============ */
 const LS="ta_state_v2";
 let S={openTrades:[],closedTrades:[],inventions:[],chat:[],learned:[],activity:[],settings:{account:1000,riskPct:1,dailyLossPct:3},lastVisit:null,lastPrices:{},sym:"XBT/USD",tf:15,lastAnalysisKey:""};
@@ -338,20 +375,86 @@ async function fetchTicker(s){
   if(!r.ok||!j||!j.result)throw new Error("Kraken HTTP "+r.status);
   const key=Object.keys(j.result)[0];return +j.result[key].c[0];
 }
+/* ---- Stooq (forex / US stocks / gold): free CSV, polled. Direct fetch first,
+   then public CORS proxies as fallback (order matters; first valid CSV wins) ---- */
+const CORS_PROXIES=[u=>u,u=>"https://corsproxy.io/?url="+encodeURIComponent(u),u=>"https://api.allorigins.win/raw?url="+encodeURIComponent(u),u=>"https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(u)];
+async function fetchTextProxied(url){
+  let lastErr=null;
+  for(const wrap of CORS_PROXIES){
+    try{const r=await fetch(wrap(url));if(!r.ok)throw new Error("HTTP "+r.status);const t=await r.text();if(t&&t.startsWith("Date"))return t;throw new Error("not CSV")}catch(e){lastErr=e}
+  }
+  throw lastErr||new Error("Stooq unreachable");
+}
+function parseStooqCSV(text){
+  const lines=text.trim().split(/\r?\n/);if(lines.length<2)return[];
+  const head=lines[0].split(",").map(h=>h.trim().toLowerCase());
+  const iD=head.indexOf("date"),iT=head.indexOf("time"),iO=head.indexOf("open"),iH=head.indexOf("high"),iL=head.indexOf("low"),iC=head.indexOf("close");
+  const out=[];
+  for(let i=1;i<lines.length;i++){
+    const p=lines[i].split(",");if(p.length<head.length)continue;
+    const dt=p[iD].trim();const tm=iT>=0?p[iT].trim():"00:00:00";
+    const t=Math.floor(Date.parse(dt+"T"+(tm.length===5?tm+":00":tm)+"Z")/1000);
+    const o=+p[iO],h=+p[iH],l=+p[iL],c=+p[iC];
+    if(!isFinite(t)||!isFinite(c))continue;
+    out.push({t,o,h,l,c});
+  }
+  return out;
+}
+function aggregateCandles(cs,minutes){
+  if(minutes<=5)return cs;
+  const step=minutes*60;const map=new Map();
+  cs.forEach(c=>{const b=Math.floor(c.t/step)*step;const ex=map.get(b);
+    if(!ex)map.set(b,{t:b,o:c.o,h:c.h,l:c.l,c:c.c});
+    else{ex.h=Math.max(ex.h,c.h);ex.l=Math.min(ex.l,c.l);ex.c=c.c}});
+  return[...map.values()].sort((a,b)=>a.t-b.t);
+}
+function stooqIntervalFor(interval){if(interval>=10080)return"w";if(interval>=1440)return"d";return"5"}
+async function fetchStooq(s,interval){
+  const code=stooqCode(s);if(!code)throw new Error("no stooq code for "+s);
+  const iv=stooqIntervalFor(interval);
+  const txt=await fetchTextProxied(`https://stooq.com/q/d/l/?s=${code}&i=${iv}`);
+  let cs=parseStooqCSV(txt);
+  if(!cs.length)throw new Error("Stooq: no candles");
+  if(iv==="5")cs=aggregateCandles(cs,interval);
+  return cs;
+}
+async function fetchAnyOHLC(s,interval){return symKind(s)==="stooq"?fetchStooq(s,interval):fetchOHLC(s,interval)}
+async function fetchAnyPrice(s){
+  if(symKind(s)!=="stooq")return fetchTicker(s);
+  const cs=await fetchStooq(s,1440);return cs[cs.length-1].c;
+}
 let histInflight=false,histRetryMs=5000;
 async function loadHist(){
   if(histInflight)return;histInflight=true;
-  loading=true;$("loading").style.display="flex";$("loading").textContent="بيحمّل شموع حقيقية من Kraken…";
+  const stooq=symKind(sym)==="stooq";
+  loading=true;$("loading").style.display="flex";$("loading").textContent=stooq?"بيحمّل شموع حقيقية من Stooq…":"بيحمّل شموع حقيقية من Kraken…";
   try{
-    const cs=await fetchOHLC(sym,tf);
+    const cs=await fetchAnyOHLC(sym,tf);
     allCandles=cs.slice(-300);candles=allCandles.slice(-140);
     const lc=candles[candles.length-1];
-    if(lc){setPrice(lc.c,true)}
+    if(lc){setPrice(lc.c,true);if(stooq)lastCandleTs=lc.t*1000}
     loading=false;$("loading").style.display="none";histRetryMs=5000;
     refreshAnalysis(true);draw();
     maybeAutoInvent();
   }catch(e){$("loading").textContent="خطأ اتصال — بيحاول تاني…";logAct("خطأ اتصال: "+e.message);setTimeout(loadHist,histRetryMs);histRetryMs=Math.min(histRetryMs*2,30000)}
   histInflight=false;
+}
+let lastCandleTs=0,stooqTimer=null;
+async function stooqPoll(){
+  if(symKind(sym)!=="stooq"||document.visibilityState!=="visible")return;
+  try{
+    const cs=await fetchStooq(sym,tf);
+    const prevLast=allCandles.length?allCandles[allCandles.length-1].t:0;
+    allCandles=cs.slice(-300);candles=allCandles.slice(-140);
+    const lc=candles[candles.length-1];if(!lc)return;
+    lastCandleTs=lc.t*1000;
+    /* settle open paper trade on fresh candles (stop-first conservative) */
+    const t=openTradeFor(sym);
+    if(t){const s=settleTrade(t,allCandles);if(s)closeTrade(t,s.exit,s.R,s.result,s.reason,s.at)}
+    setPrice(lc.c,true);
+    if(lc.t!==prevLast)refreshAnalysis(false);
+    draw();
+  }catch(e){/* keep last data; 1s tick shows staleness honestly */}
 }
 function setPrice(px,fromHist){
   const p=$("price");p.textContent=fmtPx(px);p.className=lastPx==null?"":px>=lastPx?"up":"dn";
@@ -378,28 +481,41 @@ function connectWS(){
 }
 function start(){
   wsRetryMs=3000;
-  $("symName").textContent=symLabel(sym)+" · "+sym;
+  $("symName").textContent=symLabel(sym)+" · "+sym+(symKind(sym)==="stooq"?" · Stooq"+(tf<5?" · أدق فريم متاح 5د":""):" · Kraken");
+  if(stooqTimer){clearInterval(stooqTimer);stooqTimer=null}
   loadHist();
-  connectWS();
+  if(symKind(sym)==="stooq"){
+    if(ws){try{ws.onclose=null;ws.close()}catch(e){}ws=null;wsAlive=false}
+    stooqTimer=setInterval(stooqPoll,45000);
+  }else connectWS();
 }
 /* minute presence: agent checks in every 60s while markets open */
-setInterval(()=>{if(candles.length){refreshAnalysis(false);const a=analysis;logAct("مراقبة الدقيقة: "+(a?a.trend:"")+" | قرار "+(a?(a.dec==="buy"?"شراء":a.dec==="sell"?"بيع":"انتظار"):"")+" | "+fmtPx(lastPx||0),"minute-"+Math.floor(Date.now()/60000))}},60000);
-/* REST fallback poll every 2s when WS quiet */
+setInterval(()=>{if(candles.length){refreshAnalysis(false);const a=analysis;const ms=marketStatusFor(sym);logAct("مراقبة الدقيقة: "+(a?a.trend:"")+" | قرار "+(a?(a.dec==="buy"?"شراء":a.dec==="sell"?"بيع":"انتظار"):"")+" | "+fmtPx(lastPx||0)+(ms.open?"":" | السوق مقفول"),"minute-"+Math.floor(Date.now()/60000))}},60000);
+/* REST fallback poll every 2s when WS quiet (Kraken only; Stooq has its own 45s poll) */
 setInterval(async()=>{
+  if(symKind(sym)!=="kraken")return;
   if(Date.now()-lastUpdateTs>5000&&!loading){try{const px=await fetchTicker(sym);setPrice(px)}catch(e){}}
 },2000);
 /* 1s UI tick: updated-ago, clock, market status, banner P/L */
 setInterval(()=>{
   $("clock").textContent="دبي "+fmtTS(Date.now());
   const ago=lastUpdateTs?Math.round((Date.now()-lastUpdateTs)/1000):null;
-  $("updAgo").textContent=ago==null?"":"آخر تحديث من "+ago+" ث";
-  const stale=ago!=null&&ago>6;
-  $("liveBox").classList.toggle("stale",stale);
-  $("liveTxt").textContent=stale?"بيعيد الاتصال…":"لايف";
+  const stooq=symKind(sym)==="stooq";const ms=marketStatusFor(sym);
+  if(stooq&&!ms.open){
+    $("updAgo").textContent=lastCandleTs?"آخر شمعة "+fmtDT(lastCandleTs)+" دبي":"";
+    $("liveBox").classList.add("stale");
+    $("liveTxt").textContent="السوق مقفول — آخر سعر";
+  }else{
+    $("updAgo").textContent=ago==null?"":"آخر تحديث من "+ago+" ث";
+    const stale=ago!=null&&ago>(stooq?100:6);
+    $("liveBox").classList.toggle("stale",stale);
+    $("liveTxt").textContent=stale?"بيعيد الاتصال…":(stooq?"لايف — تحديث كل 45 ث":"لايف");
+  }
   try{renderMarket()}catch(e){}renderTradeBanner();
 },1000);
 function renderMarket(){
-  const now=new Date();const us=usMarketStatus(now);
+  const now=new Date();const us=usMarketStatus(now);const fx=forexMarketStatus(now);
+  $("mktFX").textContent=fx.open?"فوريكس: مفتوح 🟢":"فوريكس: مقفول 🔴";
   $("mktUS").textContent=us.open?"أمريكا: مفتوح 🟢":"أمريكا: مقفول 🔴";
   $("usDetail").textContent=us.open?("مفتوح — يقفل "+(us.closes?fmtT(us.closes.getTime()):"16:00 نيويورك")+" دبي"):("مقفول — يفتح "+(us.next?fmtDT(us.next.getTime())+" دبي":"9:30 نيويورك أيام الأسبوع"));
   const ns=nextHourlyStudy(now);$("nextStudy").textContent=fmtT(ns.getTime())+" دبي (بعد "+Math.max(0,Math.round((ns-now)/60000))+" د)";
@@ -439,6 +555,7 @@ function dailyGuard(){
 }
 function maybeOpenTrade(a){
   if(a.dec==="wait"||openTradeFor(sym))return;
+  if(!marketStatusFor(sym).open)return; /* no paper entries while that market is closed */
   const g=dailyGuard();
   if(g.blocked){logAct("حارس المخاطرة: حد الخسارة اليومي اتضرب — مفيش صفقات جديدة النهاردة");renderRisk();return}
   const side=a.dec==="buy"?1:-1;const entry=a.px;const atr=a.atr||entry*0.002;
@@ -495,14 +612,14 @@ async function catchUp(){
   const mins=Math.round((now-prev)/60000);const parts=[];
   for(const t of [...S.openTrades]){
     try{
-      const cs=await fetchOHLC(t.sym,15,Math.max(prev,t.openedAt)-900000);
+      const cs=symKind(t.sym)==="stooq"?await fetchStooq(t.sym,15):await fetchOHLC(t.sym,15,Math.max(prev,t.openedAt)-900000);
       const s=settleTrade(t,cs.filter(c=>c.t*1000>prev-900000));
       if(s){closeTrade(t,s.exit,s.R,s.result,s.reason+" (أثناء غيابك)",s.at);parts.push(`${symLabel(t.sym)}: اتقفلت ${s.result==="win"?"هدف ✅":"وقف ❌"} (${fmtR(s.R)})`)}
-      else{const px=await fetchTicker(t.sym);parts.push(`${symLabel(t.sym)}: لسه مفتوحة، دلوقتي ${fmtR(tradeR(t,px))}`)}
+      else{const px=await fetchAnyPrice(t.sym);parts.push(`${symLabel(t.sym)}: لسه مفتوحة، دلوقتي ${fmtR(tradeR(t,px))}`)}
     }catch(e){parts.push(`${symLabel(t.sym)}: ما قدرش يتحقق من التسوية (${e.message})`)}
   }
   const lp=S.lastPrices[sym];
-  if(lp&&lp.ts<now-60000){try{const px=await fetchTicker(sym);const ch=(px-lp.px)/lp.px*100;parts.push(`${symLabel(sym)}: من ${fmtPx(lp.px)} لـ ${fmtPx(px)} (${ch>=0?"+":""}${ch.toFixed(2)}%)`)}catch(e){}}
+  if(lp&&lp.ts<now-60000){try{const px=await fetchAnyPrice(sym);const ch=(px-lp.px)/lp.px*100;parts.push(`${symLabel(sym)}: من ${fmtPx(lp.px)} لـ ${fmtPx(px)} (${ch>=0?"+":""}${ch.toFixed(2)}%)`)}catch(e){}}
   awaySummary=`غبت ${mins>=60?Math.floor(mins/60)+" ساعة و"+(mins%60)+" دقيقة":mins+" دقيقة"}. `+(parts.length?parts.join(" · "):"مفيش صفقات كانت مفتوحة.");
   $("awayBox").innerHTML=`<div class="banner away">🕐 أثناء غيابك: ${awaySummary} <button class="btnSm" onclick="document.getElementById('awayBox').innerHTML=''">تمام</button></div>`;
   logAct("رجوع بعد غياب — "+awaySummary);
@@ -559,7 +676,9 @@ function agentReply(q){
   if(has("مخاطرة","حجم","risk","حساب")){const st=S.settings;const ps=a?positionSize(st.account,st.riskPct,a.px,a.px-1.5*(a.atr||a.px*0.002)):null;return `حسابك $${st.account}، مخاطرة ${st.riskPct}% = $${(st.account*st.riskPct/100).toFixed(2)} للصفقة. ${ps?`حجم دخول شراء دلوقتي: ${ps.units.toFixed(4)} وحدة (قيمة $${ps.notional.toFixed(2)}).`:""} خسارة النهاردة: ${fmtR(g.pl.R)} من حد ${g.limitR.toFixed(1)}R.`}
   if(has("أمريكا","سوق","us","مفتوح؟")){const us=usMarketStatus(new Date());return `الكريبتو لايف 24/7. سوق أمريكا ${us.open?"مفتوح دلوقتي ويقفل "+(us.closes?fmtT(us.closes.getTime()):"16:00 نيويورك")+" دبي":"مقفول ويفتح "+(us.next?fmtDT(us.next.getTime())+" دبي":"9:30 نيويورك")} (9:30–16:00 نيويورك، بدون حساب الإجازات).`}
   if(has("سعر","price","حالة","status","عامل")){if(!a)return "لسه بحمّل البيانات.";return `${symLabel(sym)} دلوقتي ${fmtPx(a.px)} (آخر تحديث من ${Math.round((Date.now()-lastUpdateTs)/1000)} ث). الاتجاه ${a.trend}، زخم سند ${a.score>0?"+":""}${a.score}، قراري ${$("dec").textContent} بتوافق ${a.dec==="sell"?a.bear:a.bull}/5. دعم ${fmtPx(a.sup)} ومقاومة ${fmtPx(a.res)}.`}
-  if(has("ذهب","gold"))return "الذهب هنا PAXG/USD على Kraken — اضغط «ذهب PAXG» فوق، تحليله زي الكريبتو بالظبط.";
+  if(has("ذهب","gold"))return "الذهب عندك اختيارين فوق: «ذهب PAXG» لايف على Kraken، و«ذهب XAUUSD» من Stooq (سوق الفوريكس). الاتنين بيتحللوا وبيتفتح عليهم ورقي.";
+  if(has("فوريكس","يورو","eurusd","جنيه","ين","forex"))return "الفوريكس شغال من الشيبس فوق: EURUSD وGBPUSD وUSDJPY وXAUUSD — بيانات Stooq بتتحدّث كل 45 ثانية، والتحليل والخطوط والصفقات الورقية شغالة عليهم. السوق بيقفل الجمعة 17:00 نيويورك وبيفتح الأحد 17:00.";
+  if(has("سهم","أسهم","spy","nvda","aapl","إنفيديا","آبل","stock"))return "الأسهم الأمريكية من الشيبس فوق: SPY وNVDA وAAPL — بيانات Stooq كل 45 ثانية وقت السوق (9:30–16:00 نيويورك). بره السوق بيعرض آخر سعر من غير حركة وهمية ومفيش صفقات جديدة.";
   if(!a)return "لسه بحمّل البيانات — ثواني وأرد عليك بأرقام حقيقية.";
   return `شايف ${a.trend} على ${symLabel(sym)}، زخم ${a.score>0?"+":""}${a.score}، قراري ${$("dec").textContent}. دعم ${fmtPx(a.sup)} ومقاومة ${fmtPx(a.res)}. اسألني: السعر؟ ليه القرار؟ الصفقة؟ الباك تست؟ الاختراعات؟`;
 }
@@ -572,18 +691,24 @@ function send(){
 $("sendBtn").onclick=send;$("msg").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
 /* ============ learning files ============ */
 function renderLearned(){
-  $("learned").innerHTML=S.learned.length?S.learned.slice(0,6).map(l=>`<div>📄 <b>${l.name}</b> — ${l.words} كلمة، ${l.points.length} نقطة (<span class="num">${fmtDT(l.ts)}</span>)<details><summary>النقاط المستخرجة</summary>${l.points.map(p=>`<div>• ${p.replace(/</g,"&lt;")}</div>`).join("")||"<div>مفيش نقاط فيها أرقام وكلمات تداول.</div>"}</details></div>`).join(""):"<small>لسه ما علّمتوش ملفات.</small>";
+  $("learned").innerHTML=S.learned.length?S.learned.slice(0,6).map(l=>`<div>📄 <b>${l.name.replace(/</g,"&lt;")}</b> — ${l.words} كلمة، ${l.points.length} نقطة (<span class="num">${fmtDT(l.ts)}</span> دبي)${l.keywords&&l.keywords.length?`<br><small>كلمات تداول: ${l.keywords.join(" · ")}</small>`:""}${l.mentions&&l.mentions.length?`<br><small>${l.mentions.join(" · ")}</small>`:""}<details><summary>النقاط المستخرجة</summary>${l.points.map(p=>`<div>• ${p.replace(/</g,"&lt;")}</div>`).join("")||"<div>مفيش نقاط فيها أرقام وكلمات تداول.</div>"}</details></div>`).join(""):"<small>لسه ما علّمتوش ملفات.</small>";
 }
 $("lf").addEventListener("change",async e=>{
-  const f=e.target.files[0];if(!f)return;
-  if(f.size>2*1024*1024){logAct("الملف أكبر من 2MB — اترفض");$("learned").innerHTML=`<div class="neg">الملف «${f.name.replace(/</g,"&lt;")}» أكبر من 2MB — اترفض. الحد الأقصى 2MB.</div>`+$("learned").innerHTML;return}
-  const txt=await f.text();const words=txt.split(/\s+/).filter(Boolean).length;
-  const points=extractPoints(txt);
-  S.learned.unshift({name:f.name,words,points,ts:Date.now()});S.learned=S.learned.slice(0,20);save();renderLearned();
-  logAct(`اتعلم ملف: ${f.name} (${words} كلمة، ${points.length} نقطة)`);
+  const f=e.target.files[0];e.target.value="";if(!f)return;
+  const msg=$("learnMsg");const safeName=f.name.replace(/</g,"&lt;");
+  const ext=(f.name.split(".").pop()||"").toLowerCase();
+  if(!["txt","md","csv","json","mq5"].includes(ext)){msg.innerHTML=`<span class="neg">نوع الملف «${safeName}» مش مدعوم — المقبول: txt/md/csv/json/mq5.</span>`;logAct("ملف اترفض (نوع غير مدعوم): "+f.name);return}
+  if(f.size>2*1024*1024){msg.innerHTML=`<span class="neg">الملف «${safeName}» أكبر من 2MB (${(f.size/1048576).toFixed(1)}MB) — اترفض.</span>`;logAct("الملف أكبر من 2MB — اترفض: "+f.name);return}
+  if(f.size===0){msg.innerHTML=`<span class="neg">الملف «${safeName}» فاضي.</span>`;return}
+  let txt;
+  try{txt=await f.text()}catch(err){msg.innerHTML=`<span class="neg">ما قدرش يقرأ «${safeName}»: ${err.message}</span>`;logAct("فشل قراءة ملف: "+f.name);return}
+  const L=extractLearnings(txt);
+  S.learned.unshift({name:f.name,words:L.words,points:L.points,keywords:L.keywords,mentions:L.mentions,ts:Date.now()});S.learned=S.learned.slice(0,20);save();renderLearned();
+  msg.innerHTML=`<span class="pos">اتعلّم «${safeName}»: ${L.words} كلمة، ${L.points.length} نقطة${L.keywords.length?"، كلمات: "+L.keywords.slice(0,4).join(" · "):""}.</span>`;
+  logAct(`اتعلم ملف: ${f.name} (${L.words} كلمة، ${L.points.length} نقطة${L.mentions.length?" — "+L.mentions[0]:""})`);
 });
 /* ============ downloads ============ */
-const DL=[["SanadTradingAgent_ema_trend.mq5","بوت MT5 (EMA Trend EA)",3576],["SanadMomentumScore.mq5","مؤشر MT5 (Sanad Momentum)",2487]];
+const DL=[["SanadTradingAgent_ema_trend.mq5","بوت MT5 (EMA Trend EA)",5214],["SanadMomentumScore.mq5","مؤشر MT5 (Sanad Momentum)",3393]];
 function renderDownloads(){
   $("dlBox").innerHTML=DL.map(([f,n,sz],i)=>`<div style="margin-top:8px"><b>${n}</b> <small class="num" id="sz${i}">${(sz/1024).toFixed(1)} KB · ${sz} بايت</small><br>
   <a class="btnSm gold" href="${f}" download style="text-decoration:none">⬇ تنزيل</a>
@@ -687,7 +812,7 @@ setInterval(()=>{S.lastVisit=Date.now();save()},30000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){S.lastVisit=Date.now();save()}else{(async()=>{await catchUp();if(Date.now()-lastUpdateTs>10000)start()})()}});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* ============ self-test (open with #selftest) ============ */
-window.TA={ema,rsi14,atr14,donchian,analyzeCandles,backtestEMA,backtestMerged,settleTrade,tradeR,positionSize,dailyPL,extractPoints,usMarketStatus,nextHourlyStudy,nextDailyReport,fmtT,fmtDT,getState:()=>S,getCandles:()=>allCandles,getAnalysis:()=>analysis};
+window.TA={ema,rsi14,atr14,donchian,analyzeCandles,backtestEMA,backtestMerged,settleTrade,tradeR,positionSize,dailyPL,extractPoints,extractLearnings,parseStooqCSV,aggregateCandles,stooqIntervalFor,forexMarketStatus,marketStatusFor,symKind,usMarketStatus,nextHourlyStudy,nextDailyReport,fmtT,fmtDT,getState:()=>S,getCandles:()=>allCandles,getAnalysis:()=>analysis};
 if(location.hash==="#selftest"){
   const out=[];const ok=(n,c)=>out.push((c?"PASS ":"FAIL ")+n);
   const e=ema([1,2,3,4,5],3);ok("ema last ~4.06",Math.abs(e[4]-4.0625)<0.01);
@@ -706,6 +831,19 @@ if(location.hash==="#selftest"){
   const bt=backtestEMA(synth,5,30);ok("backtestEMA runs",bt.n>=0&&bt.wr>=0&&bt.wr<=100);
   const bm=backtestMerged(synth);ok("backtestMerged runs",bm.n>=0&&bm.wr>=0&&bm.wr<=100);
   ok("extractPoints finds numbered keyword lines",extractPoints("EMA 21 فوق 50 يعني شراء\nسطر عادي").length>=1);
+  const csv5="Date,Time,Open,High,Low,Close,Volume\n2026-12-17,10:00:00,1.10,1.11,1.09,1.105,100\n2026-12-17,10:05:00,1.105,1.12,1.10,1.115,120\n2026-12-17,10:10:00,1.115,1.12,1.11,1.118,90";
+  const pc=parseStooqCSV(csv5);ok("parseStooqCSV intraday 3 candles",pc.length===3&&pc[2].c===1.118&&pc[0].t>0);
+  const csvD="Date,Open,High,Low,Close,Volume\n2026-12-16,600,610,595,605,1000\n2026-12-17,605,615,600,612,1100";
+  ok("parseStooqCSV daily",parseStooqCSV(csvD).length===2);
+  ok("parseStooqCSV garbage -> empty",parseStooqCSV("nope").length===0);
+  const agg=aggregateCandles(pc,15);ok("aggregate 5m->15m one bucket",agg.length===1&&agg[0].o===1.10&&agg[0].c===1.118&&agg[0].h===1.12);
+  ok("stooqIntervalFor",stooqIntervalFor(15)==="5"&&stooqIntervalFor(1440)==="d"&&stooqIntervalFor(10080)==="w");
+  ok("forex open Thu",forexMarketStatus(new Date("2026-12-17T15:00:00Z")).open===true);
+  ok("forex closed Sat",forexMarketStatus(new Date("2026-12-19T15:00:00Z")).open===false);
+  ok("marketStatusFor EURUSD forex kind",marketStatusFor("EURUSD").kind==="forex"&&marketStatusFor("SPY").kind==="stock"&&marketStatusFor("XBT/USD").open===true);
+  const L=extractLearnings("Strategy: EMA 21 cross EMA 50, RSI 14 filter, stop 1.5 ATR target 2:1\nrisk 1% per trade, breakout above resistance");
+  ok("extractLearnings keywords+mentions",L.words>10&&L.keywords.length>=3&&L.mentions.some(m=>m.includes("EMA"))&&L.points.length>=1);
+  ok("13 symbols incl forex+stocks",SYMS.length===13&&SYMS.some(s=>s[0]==="EURUSD")&&SYMS.some(s=>s[0]==="NVDA"));
   const pl=dailyPL([{closedAt:Date.now(),R:-1,result:"loss"}],Date.now());ok("dailyPL counts today",pl.R===-1&&pl.n===1);
   ok("nextHourlyStudy is top of hour Dubai",fmtT(nextHourlyStudy(new Date()).getTime()).endsWith(":00"));
   setTimeout(()=>{

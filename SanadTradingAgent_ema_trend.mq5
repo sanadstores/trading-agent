@@ -5,8 +5,7 @@
 //| Backtest on a DEMO account first. No profit is guaranteed.       |
 //+------------------------------------------------------------------+
 #property copyright "Sanad Trading Agent"
-#property version   "1.00"
-#property strict
+#property version   "1.10"
 
 #include <Trade\Trade.mqh>
 CTrade trade;
@@ -17,7 +16,7 @@ input double AtrStopMult   = 1.5;
 input int    MagicNumber   = 20261217;
 input int    MaxSpreadPts  = 30;
 
-int hEma9, hEma21, hEma50, hRsi, hAtr;
+int hEma9, hEma21, hEma50, hAtr;
 datetime lastBar = 0;
 
 int OnInit()
@@ -25,10 +24,23 @@ int OnInit()
    hEma9  = iMA(_Symbol, PERIOD_CURRENT, 9,  0, MODE_EMA, PRICE_CLOSE);
    hEma21 = iMA(_Symbol, PERIOD_CURRENT, 21, 0, MODE_EMA, PRICE_CLOSE);
    hEma50 = iMA(_Symbol, PERIOD_CURRENT, 50, 0, MODE_EMA, PRICE_CLOSE);
-   hRsi   = iRSI(_Symbol, PERIOD_CURRENT, 14, PRICE_CLOSE);
    hAtr   = iATR(_Symbol, PERIOD_CURRENT, 14);
-   trade.SetExpertMagicNumber(MagicNumber);
+   if(hEma9 == INVALID_HANDLE || hEma21 == INVALID_HANDLE ||
+      hEma50 == INVALID_HANDLE || hAtr == INVALID_HANDLE)
+   {
+      Print("Sanad EA: indicator handle creation failed, error ", GetLastError());
+      return INIT_FAILED;
+   }
+   trade.SetExpertMagicNumber((ulong)MagicNumber);
    return INIT_SUCCEEDED;
+}
+
+void OnDeinit(const int reason)
+{
+   if(hEma9  != INVALID_HANDLE) IndicatorRelease(hEma9);
+   if(hEma21 != INVALID_HANDLE) IndicatorRelease(hEma21);
+   if(hEma50 != INVALID_HANDLE) IndicatorRelease(hEma50);
+   if(hAtr   != INVALID_HANDLE) IndicatorRelease(hAtr);
 }
 
 bool HasOpenPosition()
@@ -36,6 +48,7 @@ bool HasOpenPosition()
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
+      if(ticket == 0) continue;
       if(PositionSelectByTicket(ticket) &&
          PositionGetString(POSITION_SYMBOL) == _Symbol &&
          PositionGetInteger(POSITION_MAGIC) == MagicNumber)
@@ -52,49 +65,72 @@ double LotForRisk(double stopDistance)
    double tickSize  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
    if(tickValue <= 0 || tickSize <= 0 || stopDistance <= 0) return 0;
    double lossPerLot = stopDistance / tickSize * tickValue;
+   if(lossPerLot <= 0) return 0;
    double lots = riskMoney / lossPerLot;
    double minLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
    double maxLot = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
    double step   = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   if(step <= 0) return 0;
    lots = MathFloor(lots / step) * step;
-   return MathMax(minLot, MathMin(maxLot, lots));
+   if(lots < minLot) return 0; // risk budget too small for minimum lot: skip, never oversize
+   lots = MathMin(maxLot, lots);
+   int stepDigits = (int)MathRound(-MathLog10(step));
+   return NormalizeDouble(lots, MathMax(0, stepDigits));
 }
 
 void OnTick()
 {
    datetime barTime = iTime(_Symbol, PERIOD_CURRENT, 0);
-   if(barTime == lastBar) return;
+   if(barTime == 0 || barTime == lastBar) return;
    lastBar = barTime;
    if(HasOpenPosition()) return;
 
    long spread = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD);
    if(spread > MaxSpreadPts) return;
 
-   int signal = 0;
-   double ema9[2], ema21[2], ema50[1];
-   CopyBuffer(hEma9, 0, 1, 2, ema9);
-   CopyBuffer(hEma21, 0, 1, 2, ema21);
-   CopyBuffer(hEma50, 0, 1, 1, ema50);
+   // Arrays are NOT series here: index 0 = older bar (shift 2), index 1 = last closed bar (shift 1)
+   double ema9[2], ema21[2], ema50[1], atr[1];
+   if(CopyBuffer(hEma9,  0, 1, 2, ema9)  < 2) return;
+   if(CopyBuffer(hEma21, 0, 1, 2, ema21) < 2) return;
+   if(CopyBuffer(hEma50, 0, 1, 1, ema50) < 1) return;
+   if(CopyBuffer(hAtr,   0, 1, 1, atr)   < 1) return;
+   if(ema9[0] == EMPTY_VALUE || ema9[1] == EMPTY_VALUE ||
+      ema21[0] == EMPTY_VALUE || ema21[1] == EMPTY_VALUE ||
+      ema50[0] == EMPTY_VALUE || atr[0] <= 0) return;
+
    double close1 = iClose(_Symbol, PERIOD_CURRENT, 1);
+   if(close1 <= 0) return;
+
+   int signal = 0;
    if(ema9[0] <= ema21[0] && ema9[1] > ema21[1] && close1 > ema50[0]) signal = 1;
    if(ema9[0] >= ema21[0] && ema9[1] < ema21[1] && close1 < ema50[0]) signal = -1;
    if(signal == 0) return;
 
-   double atr[1];
-   CopyBuffer(hAtr, 0, 1, 1, atr);
    double stopDist = AtrStopMult * atr[0];
+   long stopsLevel = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
+   double minStopDist = stopsLevel * _Point;
+   if(stopDist < minStopDist) stopDist = minStopDist;
+   if(stopDist <= 0) return;
+
    double lots = LotForRisk(stopDist);
    if(lots <= 0) return;
 
+   bool sent = false;
    if(signal == 1)
    {
       double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-      trade.Buy(lots, _Symbol, ask, ask - stopDist, ask + RewardRatio * stopDist, "Sanad ema_trend");
+      double sl = NormalizeDouble(ask - stopDist, _Digits);
+      double tp = NormalizeDouble(ask + RewardRatio * stopDist, _Digits);
+      sent = trade.Buy(lots, _Symbol, ask, sl, tp, "Sanad ema_trend");
    }
    else
    {
       double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-      trade.Sell(lots, _Symbol, bid, bid + stopDist, bid - RewardRatio * stopDist, "Sanad ema_trend");
+      double sl = NormalizeDouble(bid + stopDist, _Digits);
+      double tp = NormalizeDouble(bid - RewardRatio * stopDist, _Digits);
+      sent = trade.Sell(lots, _Symbol, bid, sl, tp, "Sanad ema_trend");
    }
+   if(!sent)
+      Print("Sanad EA: order failed, retcode ", trade.ResultRetcode(), " ", trade.ResultRetcodeDescription());
 }
 //+------------------------------------------------------------------+
