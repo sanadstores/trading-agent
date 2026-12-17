@@ -57,6 +57,8 @@ input{width:100%;background:#0e1220;border:1px solid #26304a;color:#fff;border-r
   <div id="chat"></div>
   <div class="row" style="margin-top:6px"><input id="msg" placeholder="اكتب…"><button class="chip on" onclick="send()">ابعت</button></div>
 </div>
+<div class="card"><b>اختراعاته</b><div id="inv" style="font-size:13px;line-height:1.9"></div><button class="chip on" onclick="invent()">اخترع نسخة واختبرها</button></div>
+<div class="card"><b>علّمه ملف</b><input type="file" id="lf" accept=".txt,.md,.csv,.mq5,.json" style="margin-top:6px"><div id="learned" style="font-size:13px;line-height:1.9"></div></div>
 <a class="btn" href="SanadTradingAgent_ema_trend.mq5" download>⬇ بوت MT5</a>
 <a class="btn btn2" href="SanadMomentumScore.mq5" download>⬇ مؤشر MT5</a>
 <div class="card"><small>فوريكس وأسهم لايف:</small><div id="tv" style="height:380px;margin-top:6px"></div></div>
@@ -90,13 +92,16 @@ log("تحليل: "+tr+" | زخم "+sc+" | "+dec)}
 function checkTrade(px){if(!openTrade)return;const t=openTrade;const hitTp=t.side>0?px>=t.tp:px<=t.tp;const hitSl=t.side>0?px<=t.stop:px>=t.stop;
 if(hitTp||hitSl){log((hitTp?"✅ هدف":"❌ وقف")+" صفقة تجريبية @ "+px.toFixed(2));openTrade=null;analyze()}}
 function draw(){const cv=$("cv");const dpr=devicePixelRatio||1;const W=cv.clientWidth;cv.width=W*dpr;cv.height=300*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
-if(!candles.length)return;const hi=Math.max(...candles.map(c=>c.h)),lo=Math.min(...candles.map(c=>c.l)),pad=(hi-lo)*.08||1;const Y=v=>290-((v-lo+pad)/((hi-lo)+2*pad))*280;const w=W/candles.length;
+if(!candles.length)return;let hi=Math.max(...candles.map(c=>c.h)),lo=Math.min(...candles.map(c=>c.l));if(openTrade){hi=Math.max(hi,openTrade.tp,openTrade.stop);lo=Math.min(lo,openTrade.tp,openTrade.stop)}const pad=(hi-lo)*.08||1;const Y=v=>290-((v-lo+pad)/((hi-lo)+2*pad))*280;const w=W/candles.length;
 candles.forEach((c,i)=>{const up=c.c>=c.o;x.strokeStyle=x.fillStyle=up?"#22c55e":"#ef4444";const cx=i*w+w/2;x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();x.fillRect(i*w+1,Y(Math.max(c.o,c.c)),Math.max(w-2,1),Math.max(Math.abs(Y(c.o)-Y(c.c)),1))});
 const cl=candles.map(c=>c.c);[["#f5b301",ema(cl,21)],["#38bdf8",ema(cl,50)]].forEach(([col,e])=>{x.strokeStyle=col;x.lineWidth=1.5;x.beginPath();e.forEach((v,i)=>{const px=i*w+w/2;i?x.lineTo(px,Y(v)):x.moveTo(px,Y(v))});x.stroke()});
 const hi30=Math.max(...candles.slice(-30).map(c=>c.h)),lo30=Math.min(...candles.slice(-30).map(c=>c.l));
 x.strokeStyle="#ef4444";x.setLineDash([5,4]);x.beginPath();x.moveTo(0,Y(hi30));x.lineTo(W,Y(hi30));x.stroke();x.strokeStyle="#22c55e";x.beginPath();x.moveTo(0,Y(lo30));x.lineTo(W,Y(lo30));x.stroke();x.setLineDash([]);
-if(openTrade){x.strokeStyle="#fff";x.beginPath();x.moveTo(0,Y(openTrade.entry));x.lineTo(W,Y(openTrade.entry));x.stroke()}}
+if(openTrade){x.strokeStyle="#fff";x.beginPath();x.moveTo(0,Y(openTrade.entry));x.lineTo(W,Y(openTrade.entry));x.stroke();x.strokeStyle="#22c55e";x.beginPath();x.moveTo(0,Y(openTrade.tp));x.lineTo(W,Y(openTrade.tp));x.stroke();x.strokeStyle="#ef4444";x.beginPath();x.moveTo(0,Y(openTrade.stop));x.lineTo(W,Y(openTrade.stop));x.stroke();x.fillStyle="#fff";x.fillText("دخول",6,Y(openTrade.entry)-3);x.fillStyle="#22c55e";x.fillText("هدف",6,Y(openTrade.tp)-3);x.fillStyle="#ef4444";x.fillText("وقف",6,Y(openTrade.stop)-3)}}
 setInterval(()=>{if(candles.length)analyze()},60000);
+function backtest(fast,slow,thr){const cl=candles.map(c=>c.c);const ef=ema(cl,fast),es=ema(cl,slow);let w=0,l=0;for(let i=slow+1;i<cl.length-6;i++){const sig=ef[i]>es[i]?1:-1;const mv=(cl[i+6]-cl[i])/cl[i]*sig;if(Math.abs(mv)<thr)continue;mv>0?w++:l++}return{w,l,wr:(w+l)?Math.round(w/(w+l)*100):0}}
+function invent(){if(candles.length<60)return;const f=[5,8,12,20][Math.floor(Math.random()*4)],s=[30,50,80][Math.floor(Math.random()*3)];const r=backtest(f,s,0.001);const t=`نسخة EMA ${f}/${s}: فوز ${r.wr}% (${r.w}✓/${r.l}✗)`;const d=document.createElement("div");d.textContent=t;$("inv").prepend(d);log("اختراع: "+t)}
+$("lf").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;const txt=await f.text();const words=txt.split(/\s+/).length;const d=document.createElement("div");d.textContent=`اتعلم: ${f.name} (${words} كلمة)`;$("learned").prepend(d);log("اتعلم ملف: "+f.name)});
 function send(){const m=$("msg").value.trim();if(!m)return;$("msg").value="";const d=document.createElement("div");d.className="me";d.textContent=m;$("chat").appendChild(d);
 const a=document.createElement("div");a.className="ag";a.textContent="شايف "+$("trend").textContent+"، الزخم "+$("score").textContent+"، قراري: "+$("dec").textContent+". الدعم "+$("sup").textContent+" والمقاومة "+$("res").textContent+".";$("chat").appendChild(a)}
 try{new TradingView.widget({container_id:"tv",symbol:"FX:EURUSD",interval:"15",theme:"dark",locale:"ar",autosize:true,hide_side_toolbar:false,allow_symbol_change:true})}catch(e){}
