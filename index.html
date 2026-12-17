@@ -746,7 +746,7 @@ function renderDownloads(){
   $("dlBox").innerHTML=DL.map(([f,n,sz],i)=>`<div style="margin-top:8px"><b>${n}</b> <small class="num" id="sz${i}">${(sz/1024).toFixed(1)} KB · ${sz} بايت</small><br>
   <a class="btnSm gold" href="${f}" download style="text-decoration:none">⬇ تنزيل</a>
   <button class="btnSm" data-copy="${f}">نسخ الكود</button></div>`).join("");
-  DL.forEach(([f],i)=>{fetch(f,{method:"HEAD"}).then(r=>{const len=r.headers.get("content-length");if(len)$("sz"+i).textContent=(len/1024).toFixed(1)+" KB · "+len+" بايت"}).catch(()=>{})});
+  /* sizes shown are the real file sizes (HEAD content-length is the gzipped size on Pages, so it is not used) */
   $("dlBox").querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{
     try{const txt=await(await fetch(b.dataset.copy)).text();
       try{await navigator.clipboard.writeText(txt)}
@@ -790,12 +790,14 @@ function draw(){
   /* EMAs */
   const cl=allCandles.map(c=>c.c);
   [["#a3e635",ema(cl,9)],["#f5b301",ema(cl,21)],["#38bdf8",ema(cl,50)]].forEach(([col,e],ei)=>{x.strokeStyle=col;x.lineWidth=ei===0?1.1:1.6;x.beginPath();let started=false;e.forEach((v,i)=>{if(i<off)return;const px=X(i-off);if(!started){x.moveTo(px,Y(v));started=true}else x.lineTo(px,Y(v))});x.stroke();x.lineWidth=1});
-  /* label helper: inside plot, staggered */
-  const usedY=[];
+  /* label helper: inside plot, staggered per side so labels never stack on each other */
+  const usedYL=[],usedYR=[];
   function label(text,color,y,alignRight){
+    const usedY=alignRight?usedYR:usedYL;
     let yy=Math.max(12,Math.min(plotH-4,y));
-    for(let k=0;k<usedY.length;k++){if(Math.abs(usedY[k]-yy)<15)yy=usedY[k]+15}
-    yy=Math.min(plotH-4,yy);usedY.push(yy);
+    let guard=0;
+    while(guard++<20){const clash=usedY.find(u=>Math.abs(u-yy)<16);if(clash==null)break;yy=clash+16;if(yy>plotH-4){yy=Math.max(12,Math.min(...usedY)-16);break}}
+    yy=Math.max(12,Math.min(plotH-4,yy));usedY.push(yy);
     x.font="bold 11px system-ui";const tw=x.measureText(text).width;
     const lx=alignRight?plotW-tw-10:6;
     x.fillStyle="rgba(11,14,20,.88)";x.fillRect(lx-3,yy-11,tw+6,15);
