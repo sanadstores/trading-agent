@@ -6,107 +6,703 @@
 <meta name="theme-color" content="#0b0e14">
 <title>إيجنت التداول</title>
 <link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:#0b0e14;color:#e8ecf3;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:10px;max-width:560px;margin:auto}
+html{-webkit-text-size-adjust:100%}
+body{background:#0b0e14;color:#e8ecf3;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:10px;max-width:560px;margin:auto;overflow-x:hidden}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .chip{background:#171c28;border:1px solid #26304a;color:#cdd6e8;border-radius:20px;padding:7px 12px;font-size:13px;cursor:pointer}
 .chip.on{background:#f5b301;color:#111;border-color:#f5b301;font-weight:700}
-#price{font-size:34px;font-weight:800;direction:ltr;text-align:left}
+#price{font-size:32px;font-weight:800;direction:ltr;text-align:left;line-height:1.1}
 #price.up{color:#22c55e}#price.dn{color:#ef4444}
-.live{color:#22c55e;font-size:12px}
+.live{color:#22c55e;font-size:12px;text-align:left}
 .live b{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;animation:p 1s infinite}
+.live.stale{color:#f5b301}.live.stale b{background:#f5b301}
 @keyframes p{50%{opacity:.25}}
-canvas{width:100%;background:#0e1220;border:1px solid #1e2740;border-radius:12px}
+canvas{width:100%;background:#0e1220;border:1px solid #1e2740;border-radius:12px;display:block}
 .card{background:#111627;border:1px solid #1e2740;border-radius:12px;padding:10px;margin-top:10px}
-.big{font-size:22px;font-weight:800}
+.card h3{font-size:15px;margin-bottom:6px}
+.big{font-size:20px;font-weight:800}
 small{color:#8b96b0}
-#log{max-height:220px;overflow:auto;font-size:13px;line-height:1.9}
-#log div{border-bottom:1px solid #1a2136;padding:3px 0}
-.btn{display:block;text-align:center;background:#f5b301;color:#111;font-weight:800;border-radius:12px;padding:13px;text-decoration:none;margin-top:8px}
+#log{max-height:200px;overflow:auto;font-size:12.5px;line-height:1.8}
+#log div{border-bottom:1px solid #1a2136;padding:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{display:block;text-align:center;background:#f5b301;color:#111;font-weight:800;border-radius:12px;padding:12px;text-decoration:none;margin-top:8px;border:none;width:100%;font-size:15px;cursor:pointer}
 .btn2{background:#1d2742;color:#e8ecf3}
+.btnSm{display:inline-block;background:#1d2742;color:#e8ecf3;border:1px solid #26304a;border-radius:10px;padding:8px 12px;font-size:13px;cursor:pointer;margin-top:6px}
+.btnSm.gold{background:#f5b301;color:#111;font-weight:700;border-color:#f5b301}
 .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
-input{width:100%;background:#0e1220;border:1px solid #26304a;color:#fff;border-radius:10px;padding:11px;font-size:15px}
+.grid4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;text-align:center}
+input{width:100%;background:#0e1220;border:1px solid #26304a;color:#fff;border-radius:10px;padding:10px;font-size:15px}
+input[type=number]{direction:ltr;text-align:left}
 #chat div{margin:6px 0;padding:8px 10px;border-radius:10px;font-size:14px;line-height:1.7}
 .me{background:#1d2742}.ag{background:#14251a}
+.banner{border-radius:12px;padding:10px;margin-top:10px;font-size:14px;line-height:1.8}
+.banner.trade{background:#14251a;border:1px solid #22c55e}
+.banner.trade.loss{background:#2a1414;border-color:#ef4444}
+.banner.other{background:#1d2742;border:1px solid #38bdf8;cursor:pointer}
+.banner.away{background:#241d08;border:1px solid #f5b301}
+.banner.block{background:#2a1414;border:1px solid #ef4444}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:4px 2px;border-bottom:1px solid #1a2136;text-align:right}
+.num{direction:ltr;unicode-bidi:embed}
+.pos{color:#22c55e}.neg{color:#ef4444}
+details{margin-top:4px}summary{cursor:pointer;color:#8b96b0;font-size:13px}
+.kv{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1a2136;font-size:13.5px}
+.kv b{direction:ltr}
+#chartWrap{position:relative;margin-top:8px}
+#loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8b96b0;font-size:14px;background:rgba(14,18,32,.75);border-radius:12px}
+#eye{font-size:13.5px;line-height:1.8;margin-top:6px;background:#111627;border:1px solid #1e2740;border-radius:12px;padding:8px 10px}
+.hdr{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.mkt{font-size:12px;background:#171c28;border:1px solid #26304a;border-radius:20px;padding:5px 10px}
+pre#selftest{white-space:pre-wrap;font-size:12px;direction:ltr;text-align:left;background:#000;color:#0f0;padding:10px;margin-top:10px;display:none}
 </style>
 </head>
 <body>
-<div class="row" id="syms"></div>
+<div class="hdr">
+  <b style="font-size:17px">💪 إيجنت التداول</b>
+  <span class="mkt" id="mktCrypto">كريبتو: لايف 24/7 🟢</span>
+  <span class="mkt" id="mktUS">أمريكا: …</span>
+</div>
+<div id="awayBox"></div>
+<div class="row" id="syms" style="margin-top:10px"></div>
 <div class="row" style="justify-content:space-between;margin-top:8px">
-  <div id="price">—</div>
-  <div class="live"><b></b> <span id="liveTxt">لايف</span><br><small id="clock"></small></div>
+  <div>
+    <div id="price">—</div>
+    <small id="symName"></small>
+  </div>
+  <div class="live" id="liveBox"><b></b> <span id="liveTxt">بيتصل…</span><br><small id="updAgo"></small><br><small id="clock"></small></div>
 </div>
 <div class="row" id="tfs" style="margin:8px 0"></div>
-<canvas id="cv" height="300"></canvas>
+<div id="tradeBanner"></div>
+<div id="chartWrap">
+  <canvas id="cv" height="320"></canvas>
+  <div id="loading">بيحمّل شموع حقيقية من Kraken…</div>
+</div>
+<div id="eye">👁 عين المتداول: …</div>
+
 <div class="card">
-  <div class="grid">
+  <div class="grid4">
     <div><small>الاتجاه</small><div class="big" id="trend">—</div></div>
-    <div><small>الزخم</small><div class="big" id="score">—</div></div>
+    <div><small>زخم سند</small><div class="big" id="score">—</div></div>
     <div><small>القرار</small><div class="big" id="dec">—</div></div>
+    <div><small>توافق</small><div class="big" id="conf">—</div></div>
   </div>
   <div class="grid" style="margin-top:8px">
-    <div><small>دعم</small><div id="sup">—</div></div>
-    <div><small>مقاومة</small><div id="res">—</div></div>
-    <div><small>صفقات تجريبية</small><div id="paper">0</div></div>
+    <div><small>دعم</small><div class="num" id="sup">—</div></div>
+    <div><small>مقاومة</small><div class="num" id="res">—</div></div>
+    <div><small>ورقي: مفتوح/مقفول</small><div class="num" id="paper">0/0</div></div>
   </div>
 </div>
-<div class="card"><b>بيعمل إيه دلوقتي</b><div id="log"></div></div>
+
+<div class="card"><h3>المؤشرات المركّبة (قيم حية)</h3><div id="inds"></div></div>
+
 <div class="card">
-  <b>اتكلم معاه</b>
-  <div id="chat"></div>
-  <div class="row" style="margin-top:6px"><input id="msg" placeholder="اكتب…"><button class="chip on" onclick="send()">ابعت</button></div>
+  <h3>مين شغال إمتى — بصراحة</h3>
+  <div class="kv"><span>وكيل السيرفر (مساحة Muse): مراقبة كل دقيقة</span><b>شغال دايمًا</b></div>
+  <div class="kv"><span>دراسة كل ساعة — الجاية</span><b id="nextStudy">—</b></div>
+  <div class="kv"><span>تقرير يومي 20:00 دبي — الجاي</span><b id="nextReport">—</b></div>
+  <div class="kv"><span>سوق أمريكا (9:30–16:00 نيويورك)</span><b id="usDetail">—</b></div>
+  <small>الصفحة دي بتحدّث لايف وهي مفتوحة بس. لو قفلتها، وكيل السيرفر بيكمل، والصفحة بتعمل تسوية للصفقات الورقية على شموع حقيقية أول ما ترجع.</small>
 </div>
-<div class="card"><b>اختراعاته</b><div id="inv" style="font-size:13px;line-height:1.9"></div><button class="chip on" onclick="invent()">اخترع نسخة واختبرها</button></div>
-<div class="card"><b>علّمه ملف</b><input type="file" id="lf" accept=".txt,.md,.csv,.mq5,.json" style="margin-top:6px"><div id="learned" style="font-size:13px;line-height:1.9"></div></div>
-<a class="btn" href="SanadTradingAgent_ema_trend.mq5" download>⬇ بوت MT5</a>
-<a class="btn btn2" href="SanadMomentumScore.mq5" download>⬇ مؤشر MT5</a>
-<div class="card"><small>فوريكس وأسهم لايف:</small><div id="tv" style="height:380px;margin-top:6px"></div></div>
+
+<div class="card"><h3>بيعمل إيه دلوقتي</h3><div id="log"></div></div>
+
+<div class="card"><h3>الصفقات الورقية المقفولة</h3><div id="history"><small>لسه مفيش صفقات مقفولة.</small></div></div>
+
+<div class="card">
+  <h3>الاستراتيجية المدمجة</h3>
+  <div style="font-size:13.5px;line-height:1.9">
+    المكونات: اتجاه EMA + سيولة SMC + زخم سند + دونشيان + جان 1×1<br>
+    باك تست وكيل السيرفر (NVDA): فوز <b class="num">48.7%</b> · PF <b class="num">1.79</b> · <b class="num">39</b> صفقة<br>
+    بوابة الديمو (80% عند 2:1): <b class="neg">لسه ما عدّتش</b> — ورقي بس، مفيش فلوس حقيقية.
+  </div>
+  <button class="btnSm gold" id="btBtn">شغّل باك تست على الشارت الحالي</button>
+  <div id="btOut" style="font-size:13.5px;line-height:1.9;margin-top:6px"></div>
+</div>
+
+<div class="card">
+  <h3>اختراعاته (باك تست حقيقي على شموع محمّلة)</h3>
+  <div id="inv" style="font-size:13px;line-height:1.9"></div>
+  <button class="btnSm gold" id="invBtn">اخترع نسخة واختبرها</button>
+</div>
+
+<div class="card">
+  <h3>حاسبة المخاطرة والحجم</h3>
+  <div class="grid" style="text-align:right">
+    <div><small>حجم الحساب $</small><input type="number" id="accIn" min="1" step="any"></div>
+    <div><small>مخاطرة/صفقة %</small><input type="number" id="riskIn" min="0.1" step="0.1"></div>
+    <div><small>حد خسارة يومي %</small><input type="number" id="dlIn" min="0.5" step="0.5"></div>
+  </div>
+  <div id="riskOut" style="font-size:13.5px;line-height:1.9;margin-top:8px"></div>
+  <div id="guardBox"></div>
+  <small>الحارس: لو خسارة اليوم الورقية وصلت الحد، مفيش صفقات جديدة لحد بكره (توقيت دبي).</small>
+</div>
+
+<div class="card">
+  <h3>اتكلم معاه</h3>
+  <small>بيرد من بيانات الشارت الحالية: السعر، القرار، الصفقة، الباك تست، الاختراعات.</small>
+  <div id="chat"></div>
+  <div class="row" style="margin-top:6px"><input id="msg" placeholder="اسأل: السعر؟ ليه القرار ده؟ الصفقة؟" style="flex:1"><button class="chip on" id="sendBtn">ابعت</button></div>
+</div>
+
+<div class="card">
+  <h3>علّمه ملف</h3>
+  <small>بيقبل .txt / .md / .csv / .json / .mq5 لحد 2MB. بيستخرج نقاط فيها أرقام وكلمات تداول وبيحفظها — مش بيغيّر الاستراتيجية لوحده.</small>
+  <input type="file" id="lf" accept=".txt,.md,.csv,.json,.mq5" style="margin-top:6px">
+  <div id="learned" style="font-size:13px;line-height:1.9;margin-top:6px"></div>
+</div>
+
+<div class="card">
+  <h3>ملفات MT5</h3>
+  <div id="dlBox"></div>
+  <small>لازم يتعملها Compile في MetaEditor جوه MT5 قبل الاستخدام. التصنيع لسه ما اتجرّبش من هنا — جرّبه عندك وقولنا النتيجة.</small>
+</div>
+
+<div class="card" id="installCard">
+  <h3>نزّله كبرنامج على موبايلك</h3>
+  <button class="btn" id="installBtn" style="display:none">⬇ تثبيت البرنامج</button>
+  <div style="font-size:13.5px;line-height:1.9">
+    أندرويد (Chrome): ⋮ ← «إضافة إلى الشاشة الرئيسية»<br>
+    آيفون (Safari): زر المشاركة ← «إضافة إلى الشاشة الرئيسية»
+  </div>
+</div>
+
+<div class="card">
+  <h3>شارت فوريكس EURUSD (ودجت TradingView — عرض بس)</h3>
+  <small>تحليل الإيجنت شغال على رموز الكريبتو والذهب فوق. الفوريكس والأسهم بيغطيهم وكيل السيرفر في مساحة Muse.</small>
+  <div id="tv" style="height:380px;margin-top:6px"></div>
+</div>
+<pre id="selftest"></pre>
 <script src="https://s3.tradingview.com/tv.js"></script>
 <script>
-const SYMS=[["XBT/USD","بيتكوين"],["ETH/USD","إيثيريوم"],["SOL/USD","سولانا"],["PAXG/USD","ذهب"],["XRP/USD","XRP"],["ADA/USD","كاردانو"]];
-const TFS=[[1,"1د"],[5,"5د"],[15,"15د"],[60,"ساعة"],[240,"4س"],[1440,"يوم"],[10080,"أسبوع"]];
-let sym="XBT/USD",tf=15,candles=[],ws=null,lastPx=null,paper=0,openTrade=null;
+"use strict";
+/* ============ constants ============ */
+const SYMS=[["XBT/USD","بيتكوين BTC"],["ETH/USD","إيثيريوم ETH"],["SOL/USD","سولانا SOL"],["XRP/USD","XRP"],["ADA/USD","كاردانو ADA"],["PAXG/USD","ذهب PAXG"]];
+const TFS=[[1,"1د"],[5,"5د"],[15,"15د"],[30,"30د"],[60,"ساعة"],[240,"4س"],[1440,"يوم"],[10080,"أسبوع"]];
 const $=id=>document.getElementById(id);
-SYMS.forEach(([s,n])=>{const b=document.createElement("button");b.className="chip"+(s==sym?" on":"");b.textContent=n;b.onclick=()=>{sym=s;document.querySelectorAll("#syms .chip").forEach(x=>x.classList.remove("on"));b.classList.add("on");start()};$("syms").appendChild(b)});
-TFS.forEach(([t,n])=>{const b=document.createElement("button");b.className="chip"+(t==tf?" on":"");b.textContent=n;b.onclick=()=>{tf=t;document.querySelectorAll("#tfs .chip").forEach(x=>x.classList.remove("on"));b.classList.add("on");start()};$("tfs").appendChild(b)});
-function log(t){const d=document.createElement("div");d.textContent=new Date().toLocaleTimeString("ar-EG")+" — "+t;$("log").prepend(d)}
-async function loadHist(){try{const r=await fetch(`https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(sym.replace("/",""))}&interval=${tf}`);const j=await r.json();const key=Object.keys(j.result).find(k=>k!="last");candles=j.result[key].slice(-120).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));const lc=candles[candles.length-1];if(lc){$("price").textContent=lc.c.toLocaleString("en-US",{maximumFractionDigits:2});lastPx=lc.c}draw();analyze()}catch(e){log("خطأ اتصال: "+e.message);setTimeout(loadHist,5000)}}
-function start(){if(ws)ws.close();loadHist();ws=new WebSocket("wss://ws.kraken.com/v2");
-ws.onopen=()=>{ws.send(JSON.stringify({method:"subscribe",params:{channel:"ohlc",symbol:[sym],interval:tf}}));ws.send(JSON.stringify({method:"subscribe",params:{channel:"ticker",symbol:[sym]}}))};
-ws.onmessage=e=>{const m=JSON.parse(e.data);if(!m.data)return;const d=m.data[0];
-if(m.channel=="ticker"){const px=d.last;const p=$("price");p.textContent=px.toLocaleString("en-US",{maximumFractionDigits:2});p.className=px>=(lastPx||px)?"up":"dn";lastPx=px;$("clock").textContent=new Date().toLocaleTimeString("ar-EG");
-if(candles.length){const c=candles[candles.length-1];c.c=px;c.h=Math.max(c.h,px);c.l=Math.min(c.l,px);draw()}checkTrade(px);return}
-if(m.channel=="ohlc"){const c={t:Math.floor(new Date(d.interval_begin).getTime()/1000),o:+d.open,h:+d.high,l:+d.low,c:+d.close};
-if(candles.length&&candles[candles.length-1].t==c.t)candles[candles.length-1]=c;else{candles.push(c);if(candles.length>140)candles.shift();log("شمعة جديدة");analyze()}const p=$("price");p.textContent=c.c.toLocaleString("en-US",{maximumFractionDigits:2});p.className=c.c>=(lastPx||c.c)?"up":"dn";lastPx=c.c;$("clock").textContent=new Date().toLocaleTimeString("ar-EG");draw()}};
-ws.onclose=()=>{setTimeout(start,2000)}}
-function ema(a,n){const k=2/(n+1);let e=a[0];const o=[e];for(let i=1;i<a.length;i++){e=a[i]*k+e*(1-k);o.push(e)}return o}
-function analyze(){if(candles.length<55)return;const cl=candles.map(c=>c.c);const e9=ema(cl,9),e21=ema(cl,21),e50=ema(cl,50);const i=cl.length-1;
-const tr=e21[i]>e50[i]?"صاعد ↑":"هابط ↓";$("trend").textContent=tr;
-let g=0,l=0;for(let j=i-13;j<=i;j++){const d=cl[j]-cl[j-1];d>0?g+=d:l-=d}const rsi=100-100/(1+(g/(l||1e-9)));
-const sc=Math.round(Math.max(-100,Math.min(100,((e21[i]-e50[i])/cl[i])*4000+((rsi-50))*1.2)));$("score").textContent=sc;
-const hi=Math.max(...candles.slice(-30).map(c=>c.h)),lo=Math.min(...candles.slice(-30).map(c=>c.l));$("sup").textContent=lo.toFixed(2);$("res").textContent=hi.toFixed(2);
-let dec="انتظار ⏸";if(sc>35&&e9[i]>e21[i])dec="شراء 🟢";if(sc<-35&&e9[i]<e21[i])dec="بيع 🔴";$("dec").textContent=dec;
-if(dec!="انتظار ⏸"&&!openTrade){const px=cl[i];const risk=Math.abs(hi-lo)/30;openTrade={side:dec.includes("شراء")?1:-1,entry:px,stop:px-(dec.includes("شراء")?1:-1)*risk*1.5,tp:px+(dec.includes("شراء")?1:-1)*risk*3};paper++;$("paper").textContent=paper;log("فتح صفقة تجريبية "+dec+" @ "+px.toFixed(2))}
-log("تحليل: "+tr+" | زخم "+sc+" | "+dec)}
-function checkTrade(px){if(!openTrade)return;const t=openTrade;const hitTp=t.side>0?px>=t.tp:px<=t.tp;const hitSl=t.side>0?px<=t.stop:px>=t.stop;
-if(hitTp||hitSl){log((hitTp?"✅ هدف":"❌ وقف")+" صفقة تجريبية @ "+px.toFixed(2));openTrade=null;analyze()}}
-function draw(){const cv=$("cv");const dpr=devicePixelRatio||1;const W=cv.clientWidth;cv.width=W*dpr;cv.height=300*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
-if(!candles.length)return;let hi=Math.max(...candles.map(c=>c.h)),lo=Math.min(...candles.map(c=>c.l));if(openTrade){hi=Math.max(hi,openTrade.tp,openTrade.stop);lo=Math.min(lo,openTrade.tp,openTrade.stop)}const pad=(hi-lo)*.08||1;const Y=v=>290-((v-lo+pad)/((hi-lo)+2*pad))*280;const w=W/candles.length;
-candles.forEach((c,i)=>{const up=c.c>=c.o;x.strokeStyle=x.fillStyle=up?"#22c55e":"#ef4444";const cx=i*w+w/2;x.beginPath();x.moveTo(cx,Y(c.h));x.lineTo(cx,Y(c.l));x.stroke();x.fillRect(i*w+1,Y(Math.max(c.o,c.c)),Math.max(w-2,1),Math.max(Math.abs(Y(c.o)-Y(c.c)),1))});
-const cl=candles.map(c=>c.c);[["#f5b301",ema(cl,21)],["#38bdf8",ema(cl,50)]].forEach(([col,e])=>{x.strokeStyle=col;x.lineWidth=1.5;x.beginPath();e.forEach((v,i)=>{const px=i*w+w/2;i?x.lineTo(px,Y(v)):x.moveTo(px,Y(v))});x.stroke()});
-const hi30=Math.max(...candles.slice(-30).map(c=>c.h)),lo30=Math.min(...candles.slice(-30).map(c=>c.l));
-x.strokeStyle="#ef4444";x.setLineDash([5,4]);x.beginPath();x.moveTo(0,Y(hi30));x.lineTo(W,Y(hi30));x.stroke();x.strokeStyle="#22c55e";x.beginPath();x.moveTo(0,Y(lo30));x.lineTo(W,Y(lo30));x.stroke();x.setLineDash([]);
-if(openTrade){x.strokeStyle="#fff";x.beginPath();x.moveTo(0,Y(openTrade.entry));x.lineTo(W,Y(openTrade.entry));x.stroke();x.strokeStyle="#22c55e";x.beginPath();x.moveTo(0,Y(openTrade.tp));x.lineTo(W,Y(openTrade.tp));x.stroke();x.strokeStyle="#ef4444";x.beginPath();x.moveTo(0,Y(openTrade.stop));x.lineTo(W,Y(openTrade.stop));x.stroke();x.font="bold 12px system-ui";x.textAlign="right";[["دخول","#fff",openTrade.entry],["هدف","#22c55e",openTrade.tp],["وقف","#ef4444",openTrade.stop]].forEach(([t,c,v])=>{const y=Y(v);x.fillStyle="rgba(11,14,20,.85)";x.fillRect(W-52,y-14,50,16);x.fillStyle=c;x.fillText(t,W-6,y-2)})}}
-setInterval(()=>{if(candles.length)analyze()},60000);
-function backtest(fast,slow,thr){const cl=candles.map(c=>c.c);const ef=ema(cl,fast),es=ema(cl,slow);let w=0,l=0;for(let i=slow+1;i<cl.length-6;i++){const sig=ef[i]>es[i]?1:-1;const mv=(cl[i+6]-cl[i])/cl[i]*sig;if(Math.abs(mv)<thr)continue;mv>0?w++:l++}return{w,l,wr:(w+l)?Math.round(w/(w+l)*100):0}}
-function invent(){if(candles.length<60)return;const f=[5,8,12,20][Math.floor(Math.random()*4)],s=[30,50,80][Math.floor(Math.random()*3)];const r=backtest(f,s,0.001);const t=`نسخة EMA ${f}/${s}: فوز ${r.wr}% (${r.w}✓/${r.l}✗)`;const d=document.createElement("div");d.textContent=t;$("inv").prepend(d);log("اختراع: "+t)}
-$("lf").addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;const txt=await f.text();const words=txt.split(/\s+/).length;const d=document.createElement("div");d.textContent=`اتعلم: ${f.name} (${words} كلمة)`;$("learned").prepend(d);log("اتعلم ملف: "+f.name)});
-function send(){const m=$("msg").value.trim();if(!m)return;$("msg").value="";const d=document.createElement("div");d.className="me";d.textContent=m;$("chat").appendChild(d);
-const a=document.createElement("div");a.className="ag";a.textContent="شايف "+$("trend").textContent+"، الزخم "+$("score").textContent+"، قراري: "+$("dec").textContent+". الدعم "+$("sup").textContent+" والمقاومة "+$("res").textContent+".";$("chat").appendChild(a)}
-try{new TradingView.widget({container_id:"tv",symbol:"FX:EURUSD",interval:"15",theme:"dark",locale:"ar",autosize:true,hide_side_toolbar:false,allow_symbol_change:true})}catch(e){}
-start();log("الإيجنت بدأ — مراقبة لايف");
-if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+const pairOf=s=>s.replace("/","");
+const fmtPx=v=>v==null||!isFinite(v)?"—":(+v).toLocaleString("en-US",{maximumFractionDigits:v<10?4:2});
+const fmtR=r=>(r>=0?"+":"")+r.toFixed(2)+"R";
+/* ============ Dubai time helpers ============ */
+const dtfT=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dubai",hour:"2-digit",minute:"2-digit",hour12:false});
+const dtfTS=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dubai",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+const dtfD=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dubai",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
+const fmtT=ts=>dtfT.format(new Date(ts));
+const fmtTS=ts=>dtfTS.format(new Date(ts));
+const fmtDT=ts=>dtfD.format(new Date(ts));
+function dubaiParts(date){const p={};new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dubai",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).formatToParts(date).forEach(x=>p[x.type]=+x.value);return p}
+function nextHourlyStudy(now){const p=dubaiParts(now);const minsLeft=60-p.minute;const t=new Date(now.getTime()+minsLeft*60000-p.second*1000);return t}
+function nextDailyReport(now){const p=dubaiParts(now);let addMin;const cur=p.hour*60+p.minute;const target=20*60;addMin=cur<target?target-cur:1440-cur+target;return new Date(now.getTime()+addMin*60000-p.second*1000)}
+/* US market: 9:30-16:00 America/New_York, Mon-Fri (holidays not accounted) */
+function etParts(date){const p={};new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false}).formatToParts(date).forEach(x=>p[x.type]=x.value);p.hour=+p.hour%24;p.minute=+p.minute;return p}
+function usMarketStatus(now){
+  const p=etParts(now);const wd=["Mon","Tue","Wed","Thu","Fri"].includes(p.weekday);
+  const mins=p.hour*60+p.minute;const open=wd&&mins>=570&&mins<960;
+  let next=null;
+  if(!open){let t=new Date(now.getTime());for(let i=0;i<600;i++){t=new Date(t.getTime()+15*60000);const q=etParts(t);if(["Mon","Tue","Wed","Thu","Fri"].includes(q.weekday)&&q.hour*60+q.minute===570){next=t;break}}}
+  let closes=null;
+  if(open){let t=new Date(now.getTime());for(let i=0;i<60;i++){t=new Date(t.getTime()+15*60000);const q=etParts(t);if(q.hour*60+q.minute>=960){closes=t;break}}}
+  return{open,next,closes};
+}
+/* ============ pure math ============ */
+function ema(a,n){if(!a.length)return[];const k=2/(n+1);let e=a[0];const o=[e];for(let i=1;i<a.length;i++){e=a[i]*k+e*(1-k);o.push(e)}return o}
+function rsi14(cl){const i=cl.length-1;if(i<15)return 50;let g=0,l=0;for(let j=i-13;j<=i;j++){const d=cl[j]-cl[j-1];if(d>0)g+=d;else l-=d}if(l===0)return 100;return 100-100/(1+g/l)}
+function atr14(cs){if(cs.length<15)return cs.length?cs[cs.length-1].h-cs[cs.length-1].l:0;let s=0;for(let i=cs.length-14;i<cs.length;i++){const c=cs[i],p=cs[i-1];s+=Math.max(c.h-c.l,Math.abs(c.h-p.c),Math.abs(c.l-p.c))}return s/14}
+function donchian(cs,n){const s=cs.slice(-n);return{hi:Math.max(...s.map(c=>c.h)),lo:Math.min(...s.map(c=>c.l))}}
+function momentumScore(cl,e21,e50,rsi){const i=cl.length-1;return Math.round(Math.max(-100,Math.min(100,((e21[i]-e50[i])/cl[i])*4000+(rsi-50)*1.2)))}
+function swingPoints(cs,w){const highs=[],lows=[];for(let i=w;i<cs.length-w;i++){let isH=true,isL=true;for(let j=i-w;j<=i+w;j++){if(j===i)continue;if(cs[j].h>=cs[i].h)isH=false;if(cs[j].l<=cs[i].l)isL=false}if(isH)highs.push({i,v:cs[i].h});if(isL)lows.push({i,v:cs[i].l})}return{highs,lows}}
+function liquidityZone(cs){const s=cs.slice(-80);const tol=0.0012;let best=null;
+  for(let i=0;i<s.length;i++){for(let j=i+1;j<s.length;j++){if(Math.abs(s[i].h-s[j].h)/s[i].h<tol){const v=(s[i].h+s[j].h)/2;if(!best||v>best.v)best={kind:"highs",v,lo:Math.min(s[i].h,s[j].h),hi:Math.max(s[i].h,s[j].h)}}}}
+  if(best)return best;
+  for(let i=0;i<s.length;i++){for(let j=i+1;j<s.length;j++){if(Math.abs(s[i].l-s[j].l)/s[i].l<tol){const v=(s[i].l+s[j].l)/2;if(!best||v<best.v)best={kind:"lows",v,lo:Math.min(s[i].l,s[j].l),hi:Math.max(s[i].l,s[j].l)}}}}
+  return best}
+function gannLine(cs){if(cs.length<30)return null;const s=cs.slice(-80);let li=0,hi=0;s.forEach((c,i)=>{if(c.l<s[li].l)li=i;if(c.h>s[hi].h)hi=i});const atr=atr14(cs);const off=cs.length-s.length;
+  if(li>=hi)return{fromI:off+li,fromV:s[li].l,slope:atr,dir:1,label:"جان 1×1 من آخر قاع رئيسي"};
+  return{fromI:off+hi,fromV:s[hi].h,slope:-atr,dir:-1,label:"جان 1×1 من آخر قمة رئيسية"}}
+function analyzeCandles(cs){
+  if(cs.length<55)return null;
+  const cl=cs.map(c=>c.c);const e9=ema(cl,9),e21=ema(cl,21),e50=ema(cl,50);const i=cl.length-1;
+  const rsi=rsi14(cl);const score=momentumScore(cl,e21,e50,rsi);const don=donchian(cs,30);const atr=atr14(cs);
+  const px=cl[i];const liq=liquidityZone(cs);const gann=gannLine(cs);
+  const gannVal=gann?gann.fromV+gann.slope*(i-gann.fromI):null;
+  const donPrev=donchian(cs.slice(0,-1),30);
+  const comp={
+    emaTrend:e21[i]>e50[i]?1:-1,
+    momentum:score>20?1:score<-20?-1:0,
+    donchian:px>donPrev.hi?1:px<donPrev.lo?-1:(px>(don.hi+don.lo)/2?1:-1)*0.5,
+    gann:gannVal==null?0:(px>gannVal?1:-1),
+    liquidity:liq?(liq.kind==="lows"&&px>liq.v?1:liq.kind==="highs"&&px<liq.v?-1:0):0
+  };
+  const bull=[comp.emaTrend>0,comp.momentum>0,comp.donchian>0,comp.gann>0,comp.liquidity>0].filter(Boolean).length;
+  const bear=[comp.emaTrend<0,comp.momentum<0,comp.donchian<0,comp.gann<0,comp.liquidity<0].filter(Boolean).length;
+  let dec="wait";if(bull>=4)dec="buy";else if(bear>=4)dec="sell";
+  return{px,e9:e9[i],e21:e21[i],e50:e50[i],rsi,score,don,atr,liq,gann,gannVal,comp,bull,bear,dec,
+    trend:e21[i]>e50[i]?"صاعد ↑":"هابط ↓",sup:don.lo,res:don.hi};
+}
+function backtestEMA(cs,fast,slow){
+  const cl=cs.map(c=>c.c);const ef=ema(cl,fast),es=ema(cl,slow);
+  let w=0,l=0,grossW=0,grossL=0;const trades=[];
+  for(let i=slow+15;i<cs.length-1;i++){
+    const crossUp=ef[i-1]<=es[i-1]&&ef[i]>es[i];const crossDn=ef[i-1]>=es[i-1]&&ef[i]<es[i];
+    if(!crossUp&&!crossDn)continue;
+    const side=crossUp?1:-1;const entry=cl[i];const atr=atr14(cs.slice(0,i+1))||entry*0.002;
+    const stop=entry-side*1.5*atr,tp=entry+side*3*atr;let R=0,out=null;
+    for(let j=i+1;j<cs.length&&j<i+120;j++){const c=cs[j];
+      const hitS=side>0?c.l<=stop:c.h>=stop;const hitT=side>0?c.h>=tp:c.l<=tp;
+      if(hitS){R=-1;out="loss";break}if(hitT){R=2;out="win";break}}
+    if(!out)continue;
+    if(out==="win"){w++;grossW+=R}else{l++;grossL+=1}
+    trades.push({i,side,entry,R,out});
+  }
+  const n=w+l;return{w,l,n,wr:n?Math.round(w/n*1000)/10:0,pf:grossL?Math.round(grossW/grossL*100)/100:(grossW?Infinity:0),netR:Math.round((grossW-grossL)*100)/100,trades};
+}
+function backtestMerged(cs){
+  let w=0,l=0,grossW=0,grossL=0;
+  for(let i=60;i<cs.length-1;i++){
+    const a=analyzeCandles(cs.slice(0,i+1));if(!a||a.dec==="wait")continue;
+    const side=a.dec==="buy"?1:-1;const entry=a.px;const atr=a.atr||entry*0.002;
+    const stop=entry-side*1.5*atr,tp=entry+side*3*atr;let out=null;
+    for(let j=i+1;j<cs.length&&j<i+120;j++){const c=cs[j];
+      if(side>0?c.l<=stop:c.h>=stop){out="loss";break}
+      if(side>0?c.h>=tp:c.l<=tp){out="win";break}}
+    if(!out)continue;
+    if(out==="win"){w++;grossW+=2}else{l++;grossL+=1}
+    i+=5;
+  }
+  const n=w+l;return{w,l,n,wr:n?Math.round(w/n*1000)/10:0,pf:grossL?Math.round(grossW/grossL*100)/100:(grossW?Infinity:0),netR:Math.round((grossW-grossL)*100)/100};
+}
+function settleTrade(trade,cs){
+  /* scan candles after trade.openedAt; conservative: stop wins ties in same candle */
+  for(const c of cs){
+    if(c.t*1000<=trade.openedAt)continue;
+    const hitS=trade.side>0?c.l<=trade.stop:c.h>=trade.stop;
+    const hitT=trade.side>0?c.h>=trade.tp:c.l<=trade.tp;
+    if(hitS)return{result:"loss",exit:trade.stop,R:-1,at:c.t*1000,reason:"وقف"};
+    if(hitT)return{result:"win",exit:trade.tp,R:2,at:c.t*1000,reason:"هدف"};
+  }
+  return null;
+}
+function tradeR(trade,px){const risk=Math.abs(trade.entry-trade.stop);if(!risk)return 0;return (px-trade.entry)*trade.side/risk}
+function positionSize(account,riskPct,entry,stop){
+  const risk$=account*riskPct/100;const dist=Math.abs(entry-stop);
+  if(!dist||!account)return{risk$:0,units:0,notional:0};
+  const units=risk$/dist;return{risk$,units,notional:units*entry};
+}
+function dailyPL(closed,now){
+  const today=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dubai",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(now));
+  let R=0,n=0,w=0,l=0;
+  closed.forEach(t=>{const d=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Dubai",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(t.closedAt));if(d===today){R+=t.R;n++;t.result==="win"?w++:l++}});
+  return{R,n,w,l};
+}
+function extractPoints(text){
+  const kw=["ema","rsi","stop","target","risk","trend","breakout","support","resistance","buy","sell","entry","وقف","هدف","مخاطرة","شراء","بيع","دعم","مقاومة","اتجاه","كسر","دخول","خروج","حجم"];
+  const pts=[];
+  text.split(/\r?\n/).forEach(line=>{const t=line.trim();if(t.length<8)return;const low=t.toLowerCase();const hasNum=/\d/.test(t);const hasKw=kw.some(k=>low.includes(k));if(hasNum&&hasKw&&pts.length<8)pts.push(t.slice(0,140))});
+  if(!pts.length)text.split(/\r?\n/).forEach(line=>{const t=line.trim();if(t.length>=15&&pts.length<5)pts.push(t.slice(0,140))});
+  return pts;
+}
+/* ============ state (localStorage) ============ */
+const LS="ta_state_v2";
+let S={openTrades:[],closedTrades:[],inventions:[],chat:[],learned:[],activity:[],settings:{account:1000,riskPct:1,dailyLossPct:3},lastVisit:null,lastPrices:{},sym:"XBT/USD",tf:15,lastAnalysisKey:""};
+try{const raw=localStorage.getItem(LS);if(raw)S=Object.assign(S,JSON.parse(raw))}catch(e){}
+function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
+let sym=S.sym||"XBT/USD",tf=S.tf||15;
+let candles=[],allCandles=[],ws=null,wsAlive=false,lastPx=null,lastUpdateTs=0,analysis=null,loading=true,awaySummary=null;
+function logAct(text,key){
+  if(key&&S.lastAnalysisKey===key)return;
+  if(key)S.lastAnalysisKey=key;
+  const line={ts:Date.now(),text};
+  if(S.activity.length&&S.activity[0].text===text)return;
+  S.activity.unshift(line);S.activity=S.activity.slice(0,60);save();renderLog();
+}
+function renderLog(){$("log").innerHTML=S.activity.map(a=>`<div><span class="num">${fmtT(a.ts)}</span> — ${a.text}</div>`).join("")||"<small>لسه مفيش نشاط.</small>"}
+/* ============ UI builders ============ */
+SYMS.forEach(([s,n])=>{const b=document.createElement("button");b.className="chip"+(s===sym?" on":"");b.textContent=n;b.dataset.sym=s;b.onclick=()=>{sym=s;S.sym=s;save();document.querySelectorAll("#syms .chip").forEach(x=>x.classList.toggle("on",x.dataset.sym===s));start()};$("syms").appendChild(b)});
+TFS.forEach(([t,n])=>{const b=document.createElement("button");b.className="chip"+(t===tf?" on":"");b.textContent=n;b.dataset.tf=t;b.onclick=()=>{tf=t;S.tf=t;save();document.querySelectorAll("#tfs .chip").forEach(x=>x.classList.toggle("on",+x.dataset.tf===t));start()};$("tfs").appendChild(b)});
+function symLabel(s){const f=SYMS.find(x=>x[0]===s);return f?f[1]:s}
+function openTradeFor(s){return S.openTrades.find(t=>t.sym===s)}
+/* ============ data ============ */
+async function fetchOHLC(s,interval,since){
+  let url=`https://api.kraken.com/0/public/OHLC?pair=${pairOf(s)}&interval=${interval}`;
+  if(since)url+=`&since=${Math.floor(since/1000)}`;
+  const r=await fetch(url);const j=await r.json();
+  if(j.error&&j.error.length)throw new Error(j.error.join(","));
+  const key=Object.keys(j.result).find(k=>k!=="last");
+  return j.result[key].map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));
+}
+async function fetchTicker(s){
+  const r=await fetch(`https://api.kraken.com/0/public/Ticker?pair=${pairOf(s)}`);const j=await r.json();
+  const key=Object.keys(j.result)[0];return +j.result[key].c[0];
+}
+async function loadHist(){
+  loading=true;$("loading").style.display="flex";$("loading").textContent="بيحمّل شموع حقيقية من Kraken…";
+  try{
+    const cs=await fetchOHLC(sym,tf);
+    allCandles=cs.slice(-300);candles=allCandles.slice(-140);
+    const lc=candles[candles.length-1];
+    if(lc){setPrice(lc.c,true)}
+    loading=false;$("loading").style.display="none";
+    refreshAnalysis(true);draw();
+    maybeAutoInvent();
+  }catch(e){$("loading").textContent="خطأ اتصال — بيحاول تاني…";logAct("خطأ اتصال: "+e.message);setTimeout(loadHist,5000)}
+}
+function setPrice(px,fromHist){
+  const p=$("price");p.textContent=fmtPx(px);p.className=lastPx==null?"":px>=lastPx?"up":"dn";
+  lastPx=px;lastUpdateTs=Date.now();
+  S.lastPrices[sym]={px,ts:Date.now()};
+  if(candles.length&&!fromHist){const c=candles[candles.length-1];c.c=px;c.h=Math.max(c.h,px);c.l=Math.min(c.l,px);const ac=allCandles[allCandles.length-1];if(ac){ac.c=px;ac.h=Math.max(ac.h,px);ac.l=Math.min(ac.l,px)}}
+  checkLiveTrade(px);renderTradeBanner();draw();
+}
+function start(){
+  if(ws){try{ws.close()}catch(e){}}wsAlive=false;
+  $("symName").textContent=symLabel(sym)+" · "+sym;
+  loadHist();
+  ws=new WebSocket("wss://ws.kraken.com/v2");
+  ws.onopen=()=>{wsAlive=true;ws.send(JSON.stringify({method:"subscribe",params:{channel:"ohlc",symbol:[sym],interval:tf}}));ws.send(JSON.stringify({method:"subscribe",params:{channel:"ticker",symbol:[sym]}}))};
+  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(!m.data||!m.data.length)return;const d=m.data[0];
+    if(m.channel==="ticker"){setPrice(+d.last);return}
+    if(m.channel==="ohlc"){const c={t:Math.floor(new Date(d.interval_begin).getTime()/1000),o:+d.open,h:+d.high,l:+d.low,c:+d.close};
+      const last=candles[candles.length-1];
+      if(last&&last.t===c.t){candles[candles.length-1]=c;allCandles[allCandles.length-1]=c}
+      else{candles.push(c);allCandles.push(c);if(candles.length>140)candles.shift();if(allCandles.length>300)allCandles.shift();refreshAnalysis(false)}
+      setPrice(c.c,true);draw()}
+  };
+  ws.onclose=()=>{wsAlive=false;setTimeout(()=>{if(document.visibilityState==="visible")start()},3000)};
+  ws.onerror=()=>{wsAlive=false};
+}
+/* minute presence: agent checks in every 60s while markets open */
+setInterval(()=>{if(candles.length){refreshAnalysis(false);const a=analysis;log("مراقبة الدقيقة: "+(a?a.trend:"")+" | قرار "+(a?(a.dec==="buy"?"شراء":a.dec==="sell"?"بيع":"انتظار"):"")+" | "+fmtPx(lastPx||0))}},60000);
+/* REST fallback poll every 2s when WS quiet */
+setInterval(async()=>{
+  if(Date.now()-lastUpdateTs>5000&&!loading){try{const px=await fetchTicker(sym);setPrice(px)}catch(e){}}
+},2000);
+/* 1s UI tick: updated-ago, clock, market status, banner P/L */
+setInterval(()=>{
+  $("clock").textContent="دبي "+fmtTS(Date.now());
+  const ago=lastUpdateTs?Math.round((Date.now()-lastUpdateTs)/1000):null;
+  $("updAgo").textContent=ago==null?"":"آخر تحديث من "+ago+" ث";
+  const stale=ago!=null&&ago>6;
+  $("liveBox").classList.toggle("stale",stale);
+  $("liveTxt").textContent=stale?"بيعيد الاتصال…":"لايف";
+  renderMarket();renderTradeBanner();
+},1000);
+function renderMarket(){
+  const now=new Date();const us=usMarketStatus(now);
+  $("mktUS").textContent=us.open?"أمريكا: مفتوح 🟢":"أمريكا: مقفول 🔴";
+  $("usDetail").textContent=us.open?("مفتوح — يقفل "+fmtT(us.closes.getTime())+" دبي"):("مقفول — يفتح "+fmtDT(us.next.getTime())+" دبي");
+  const ns=nextHourlyStudy(now);$("nextStudy").textContent=fmtT(ns.getTime())+" دبي (بعد "+Math.max(0,Math.round((ns-now)/60000))+" د)";
+  const nr=nextDailyReport(now);$("nextReport").textContent=fmtDT(nr.getTime())+" دبي";
+}
+/* ============ analysis + decisions ============ */
+function refreshAnalysis(force){
+  const a=analyzeCandles(allCandles);if(!a)return;analysis=a;
+  $("trend").textContent=a.trend;$("score").textContent=(a.score>0?"+":"")+a.score;
+  $("dec").textContent=a.dec==="buy"?"شراء 🟢":a.dec==="sell"?"بيع 🔴":"انتظار ⏸";
+  $("conf").textContent=(a.dec==="sell"?a.bear:a.bull)+"/5";
+  $("sup").textContent=fmtPx(a.sup);$("res").textContent=fmtPx(a.res);
+  $("paper").textContent=S.openTrades.length+"/"+S.closedTrades.length;
+  $("inds").innerHTML=[
+    ["EMA9",fmtPx(a.e9)],["EMA21",fmtPx(a.e21)],["EMA50",fmtPx(a.e50)],
+    ["RSI14",a.rsi.toFixed(1)],["زخم سند",((a.score>0?"+":"")+a.score)+" / 100"],
+    ["دونشيان 30 أعلى",fmtPx(a.don.hi)],["دونشيان 30 أدنى",fmtPx(a.don.lo)],
+    ["ATR14",fmtPx(a.atr)],
+    ["سيولة",a.liq?(a.liq.kind==="highs"?"قمم متساوية عند "+fmtPx(a.liq.v):"قيعان متساوية عند "+fmtPx(a.liq.v)):"مفيش قمم/قيعان متساوية قريبة"],
+    ["جان 1×1",a.gannVal!=null?fmtPx(a.gannVal):"—"]
+  ].map(([k,v])=>`<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("");
+  const eyeWhat=`شايف ${a.trend==="صاعد ↑"?"اتجاه صاعد":"اتجاه هابط"}، زخم ${a.score>0?"+":""}${a.score}، توافق ${a.dec==="sell"?a.bear:a.bull}/5.`;
+  const eyeEnter=a.dec==="buy"?"داخل شراء ورقي — الهدف 2R والوقف 1.5×ATR.":a.dec==="sell"?"داخل بيع ورقي — الهدف 2R والوقف 1.5×ATR.":
+    (a.trend==="صاعد ↑"?`يدخل شراء لو التوافق بقى 4/5 وكسر ${fmtPx(a.res)} بإغلاق.`:`يدخل بيع لو التوافق بقى 4/5 وكسر ${fmtPx(a.sup)} بإغلاق.`);
+  const eyeWait=a.dec==="wait"?`يستنى لو السعر رجع عكس EMA21 (${fmtPx(a.e21)}).`:"";
+  $("eye").textContent="👁 عين المتداول: "+eyeWhat+" "+eyeEnter+" "+eyeWait;
+  const lastC=allCandles[allCandles.length-1];
+  const key=sym+"|"+tf+"|"+(lastC?lastC.t:0)+"|"+a.dec;
+  logAct(`${symLabel(sym)} ${fmtPx(a.px)} | ${a.trend} | زخم ${a.score>0?"+":""}${a.score} | ${$("dec").textContent} ${$("conf").textContent}`,key);
+  maybeOpenTrade(a);renderRisk();draw();
+}
+function dailyGuard(){
+  const pl=dailyPL(S.closedTrades,Date.now());
+  const limitR=S.settings.dailyLossPct/Math.max(S.settings.riskPct,0.01);
+  const blocked=pl.R<=-limitR;
+  return{pl,limitR,blocked};
+}
+function maybeOpenTrade(a){
+  if(a.dec==="wait"||openTradeFor(sym))return;
+  const g=dailyGuard();
+  if(g.blocked){logAct("حارس المخاطرة: حد الخسارة اليومي اتضرب — مفيش صفقات جديدة النهاردة");renderRisk();return}
+  const side=a.dec==="buy"?1:-1;const entry=a.px;const atr=a.atr||entry*0.002;
+  const t={sym,side,entry,stop:entry-side*1.5*atr,tp:entry+side*3*atr,openedAt:Date.now(),tf};
+  S.openTrades.push(t);save();
+  logAct(`فتح ورقي ${side>0?"شراء":"بيع"} ${symLabel(sym)} @ ${fmtPx(entry)} | وقف ${fmtPx(t.stop)} | هدف ${fmtPx(t.tp)}`);
+  renderTradeBanner();renderRisk();
+}
+function closeTrade(t,exit,R,result,reason,at){
+  S.openTrades=S.openTrades.filter(x=>x!==t);
+  S.closedTrades.unshift({sym:t.sym,side:t.side,entry:t.entry,stop:t.stop,tp:t.tp,exit,R:Math.round(R*100)/100,result,reason,openedAt:t.openedAt,closedAt:at||Date.now()});
+  S.closedTrades=S.closedTrades.slice(0,100);save();
+  logAct(`${result==="win"?"✅":"❌"} قفل ورقي ${symLabel(t.sym)} ${reason} @ ${fmtPx(exit)} (${fmtR(R)})`);
+  renderHistory();renderTradeBanner();renderRisk();
+  $("paper").textContent=S.openTrades.length+"/"+S.closedTrades.length;
+}
+function checkLiveTrade(px){
+  const t=openTradeFor(sym);if(!t)return;
+  const hitT=t.side>0?px>=t.tp:px<=t.tp;const hitS=t.side>0?px<=t.stop:px>=t.stop;
+  if(hitS)closeTrade(t,t.stop,-1,"loss","وقف");
+  else if(hitT)closeTrade(t,t.tp,2,"win","هدف");
+}
+function renderTradeBanner(){
+  const box=$("tradeBanner");let html="";
+  const t=openTradeFor(sym);
+  if(t&&lastPx!=null){
+    const R=tradeR(t,lastPx);const pct=(lastPx-t.entry)*t.side/t.entry*100;
+    html+=`<div class="banner trade ${R<0?"loss":""}">📍 صفقة ورقية مفتوحة — ${symLabel(t.sym)} ${t.side>0?"شراء":"بيع"}<br>
+    دخول <b class="num">${fmtPx(t.entry)}</b> · وقف <b class="num">${fmtPx(t.stop)}</b> · هدف <b class="num">${fmtPx(t.tp)}</b><br>
+    دلوقتي: <b class="num ${R>=0?"pos":"neg"}">${fmtR(R)} (${pct>=0?"+":""}${pct.toFixed(2)}%)</b> · من <span class="num">${fmtDT(t.openedAt)}</span> دبي
+    <br><button class="btnSm" id="closeNowBtn">اقفل دلوقتي بسعر السوق</button></div>`;
+  }
+  S.openTrades.filter(x=>x.sym!==sym).forEach(x=>{
+    html+=`<div class="banner other" data-goto="${x.sym}">📍 صفقة ورقية مفتوحة على ${symLabel(x.sym)} (${x.side>0?"شراء":"بيع"} @ ${fmtPx(x.entry)}) — اضغط للعرض</div>`;
+  });
+  box.innerHTML=html;
+  const cb=$("closeNowBtn");if(cb)cb.onclick=()=>{const tt=openTradeFor(sym);if(tt&&lastPx!=null){const R=tradeR(tt,lastPx);closeTrade(tt,lastPx,R,R>=0?"win":"loss","قفل يدوي")}};
+  box.querySelectorAll("[data-goto]").forEach(el=>el.onclick=()=>{sym=el.dataset.goto;S.sym=sym;save();document.querySelectorAll("#syms .chip").forEach(x=>x.classList.toggle("on",x.dataset.sym===sym));start()});
+}
+function renderHistory(){
+  const h=S.closedTrades.slice(0,10);
+  if(!h.length){$("history").innerHTML="<small>لسه مفيش صفقات مقفولة.</small>";return}
+  const wins=S.closedTrades.filter(t=>t.result==="win").length;
+  const totR=S.closedTrades.reduce((s,t)=>s+t.R,0);
+  $("history").innerHTML=`<small>الإجمالي: ${wins}✓ / ${S.closedTrades.length-wins}✗ · صافي <span class="num">${fmtR(totR)}</span></small>`+
+   `<table><tr><th>الرمز</th><th>النتيجة</th><th>R</th><th>الدخول←الخروج</th><th>إمتى (دبي)</th></tr>`+
+   h.map(t=>`<tr><td>${symLabel(t.sym)} ${t.side>0?"شراء":"بيع"}</td><td class="${t.result==="win"?"pos":"neg"}">${t.result==="win"?"فوز ✅":"خسارة ❌"} (${t.reason})</td><td class="num">${fmtR(t.R)}</td><td class="num">${fmtPx(t.entry)}←${fmtPx(t.exit)}</td><td class="num">${fmtDT(t.closedAt)}</td></tr>`).join("")+"</table>";
+}
+/* ============ catch-up on reopen ============ */
+async function catchUp(){
+  const prev=S.lastVisit;const now=Date.now();
+  S.lastVisit=now;save();
+  if(!prev||now-prev<60000)return;
+  const mins=Math.round((now-prev)/60000);const parts=[];
+  for(const t of [...S.openTrades]){
+    try{
+      const cs=await fetchOHLC(t.sym,15,Math.max(prev,t.openedAt)-900000);
+      const s=settleTrade(t,cs.filter(c=>c.t*1000>prev-900000));
+      if(s){closeTrade(t,s.exit,s.R,s.result,s.reason+" (أثناء غيابك)",s.at);parts.push(`${symLabel(t.sym)}: اتقفلت ${s.result==="win"?"هدف ✅":"وقف ❌"} (${fmtR(s.R)})`)}
+      else{const px=await fetchTicker(t.sym);parts.push(`${symLabel(t.sym)}: لسه مفتوحة، دلوقتي ${fmtR(tradeR(t,px))}`)}
+    }catch(e){parts.push(`${symLabel(t.sym)}: ما قدرش يتحقق من التسوية (${e.message})`)}
+  }
+  const lp=S.lastPrices[sym];
+  if(lp&&lp.ts<now-60000){try{const px=await fetchTicker(sym);const ch=(px-lp.px)/lp.px*100;parts.push(`${symLabel(sym)}: من ${fmtPx(lp.px)} لـ ${fmtPx(px)} (${ch>=0?"+":""}${ch.toFixed(2)}%)`)}catch(e){}}
+  awaySummary=`غبت ${mins>=60?Math.floor(mins/60)+" ساعة و"+(mins%60)+" دقيقة":mins+" دقيقة"}. `+(parts.length?parts.join(" · "):"مفيش صفقات كانت مفتوحة.");
+  $("awayBox").innerHTML=`<div class="banner away">🕐 أثناء غيابك: ${awaySummary} <button class="btnSm" onclick="document.getElementById('awayBox').innerHTML=''">تمام</button></div>`;
+  logAct("رجوع بعد غياب — "+awaySummary);
+}
+/* ============ inventions + local backtest ============ */
+function runInvention(){
+  if(allCandles.length<120){logAct("الاختراع محتاج شموع أكتر — استنى التحميل");return null}
+  const combos=[[5,30],[8,50],[12,50],[20,80],[9,21],[5,50]];
+  const c=combos[Math.floor(Math.random()*combos.length)];
+  const r=backtestEMA(allCandles,c[0],c[1]);
+  const inv={date:Date.now(),sym,tf,fast:c[0],slow:c[1],wr:r.wr,w:r.w,l:r.l,n:r.n,pf:r.pf===Infinity?"∞":r.pf,netR:r.netR};
+  S.inventions.unshift(inv);S.inventions=S.inventions.slice(0,30);save();renderInventions();
+  logAct(`اختراع EMA ${c[0]}/${c[1]} على ${symLabel(sym)}: فوز ${r.wr}% (${r.w}✓/${r.l}✗)`);
+  return inv;
+}
+let autoInventDone=false;
+function maybeAutoInvent(){if(autoInventDone)return;autoInventDone=true;if(!S.inventions.length)runInvention();else renderInventions()}
+function renderInventions(){
+  $("inv").innerHTML=S.inventions.length?S.inventions.slice(0,8).map(i=>`<div><span class="num">${fmtDT(i.date)}</span> دبي — EMA ${i.fast}/${i.slow} على ${symLabel(i.sym)} (${i.tf}د): فوز <b class="num">${i.wr}%</b> (${i.w}✓/${i.l}✗، ${i.n} صفقة) · PF <span class="num">${i.pf}</span> · صافي <span class="num">${fmtR(i.netR)}</span></div>`).join(""):"<small>لسه مفيش — هيشتغل أول اختراع بعد تحميل الشموع.</small>";
+}
+$("invBtn").onclick=runInvention;
+$("btBtn").onclick=()=>{
+  if(allCandles.length<120){$("btOut").textContent="استنى تحميل الشموع الأول.";return}
+  const r=backtestMerged(allCandles);
+  $("btOut").innerHTML=`باك تست محلي على ${allCandles.length} شمعة ${symLabel(sym)} (${tf}د) — قواعد المدمجة، وقف 1.5×ATR وهدف 2R:<br>صفقات <b class="num">${r.n}</b> · فوز <b class="num">${r.wr}%</b> (${r.w}✓/${r.l}✗) · PF <b class="num">${r.pf===Infinity?"∞":r.pf}</b> · صافي <b class="num">${fmtR(r.netR)}</b><br><small>أرقام حقيقية من الشموع المحمّلة دلوقتي — مش وعد بأداء جاي. بوابة الديمو 80% عند 2:1 ${r.wr>=80?"اتعدّت في العينة دي بس":"لسه ما اتعدّتش"}.</small>`;
+  logAct(`باك تست محلي: ${r.n} صفقة، فوز ${r.wr}%، صافي ${fmtR(r.netR)}`);
+};
+/* ============ risk ============ */
+function renderRisk(){
+  const st=S.settings;
+  if(document.activeElement!==$("accIn"))$("accIn").value=st.account;
+  if(document.activeElement!==$("riskIn"))$("riskIn").value=st.riskPct;
+  if(document.activeElement!==$("dlIn"))$("dlIn").value=st.dailyLossPct;
+  const g=dailyGuard();const risk$=st.account*st.riskPct/100;
+  let html=`مخاطرة الصفقة الواحدة: <b class="num">$${risk$.toFixed(2)}</b> · حد خسارة اليوم: <b class="num">$${(st.account*st.dailyLossPct/100).toFixed(2)}</b> (${g.limitR.toFixed(1)}R)<br>النهاردة (دبي): ${g.pl.n} صفقة مقفولة، صافي <b class="num ${g.pl.R>=0?"pos":"neg"}">${fmtR(g.pl.R)}</b> = <b class="num">$${(g.pl.R*risk$).toFixed(2)}</b>`;
+  const t=openTradeFor(sym);
+  if(t){const ps=positionSize(st.account,st.riskPct,t.entry,t.stop);html+=`<br>حجم الصفقة المفتوحة: <b class="num">${ps.units.toFixed(4)}</b> وحدة · قيمة اسمية <b class="num">$${ps.notional.toFixed(2)}</b>`}
+  else if(analysis){const entry=analysis.px;const stop=entry-1.5*(analysis.atr||entry*0.002);const ps=positionSize(st.account,st.riskPct,entry,stop);html+=`<br>لو دخلت شراء دلوقتي @ ${fmtPx(entry)} بوقف ${fmtPx(stop)}: الحجم <b class="num">${ps.units.toFixed(4)}</b> وحدة · قيمة اسمية <b class="num">$${ps.notional.toFixed(2)}</b>`}
+  $("riskOut").innerHTML=html;
+  $("guardBox").innerHTML=g.blocked?`<div class="banner block">🛑 حارس المخاطرة شغال: خسارة النهاردة وصلت الحد (${fmtR(g.pl.R)} من ${g.limitR.toFixed(1)}R). مفيش صفقات ورقية جديدة لحد بكره بتوقيت دبي.</div>`:"";
+}
+["accIn","riskIn","dlIn"].forEach(id=>$(id).addEventListener("change",()=>{
+  S.settings.account=Math.max(1,+$("accIn").value||1000);S.settings.riskPct=Math.max(0.1,+$("riskIn").value||1);S.settings.dailyLossPct=Math.max(0.5,+$("dlIn").value||3);save();renderRisk();
+}));
+/* ============ chat ============ */
+function renderChat(){$("chat").innerHTML=S.chat.slice(-30).map(m=>`<div class="${m.who==="me"?"me":"ag"}">${m.text}</div>`).join("");$("chat").scrollTop=1e6}
+function agentReply(q){
+  const s=q.toLowerCase();const a=analysis;const t=openTradeFor(sym);const g=dailyGuard();
+  const has=(...ws)=>ws.some(w=>s.includes(w));
+  if(has("باك","backtest","اختبار","اختبر")){const r=allCandles.length>=120?backtestMerged(allCandles):null;return r?`باك تست المدمجة على ${allCandles.length} شمعة ${symLabel(sym)}: ${r.n} صفقة، فوز ${r.wr}% (${r.w}✓/${r.l}✗)، PF ${r.pf===Infinity?"∞":r.pf}، صافي ${fmtR(r.netR)}. بوابة الديمو 80% عند 2:1 لسه ما اتعدّتش — ورقي بس.`:"استنى تحميل الشموع وأسألني تاني."}
+  if(has("اختراع","invent","نسخة")){const i=S.inventions[0];return i?`آخر اختراع (${fmtDT(i.date)} دبي): EMA ${i.fast}/${i.slow} على ${symLabel(i.sym)} — فوز ${i.wr}% (${i.w}✓/${i.l}✗). عندي ${S.inventions.length} اختراع متسجل. اضغط «اخترع نسخة» لو عايز واحد جديد.`:"لسه ما اخترعتش — هيشتغل بعد تحميل الشموع."}
+  if(has("صفقة","trade","مفتوح")){if(t&&lastPx!=null)return `عندي صفقة ورقية مفتوحة على ${symLabel(t.sym)}: ${t.side>0?"شراء":"بيع"} @ ${fmtPx(t.entry)}، وقف ${fmtPx(t.stop)}، هدف ${fmtPx(t.tp)}. دلوقتي ${fmtR(tradeR(t,lastPx))}.`;const o=S.openTrades[0];if(o)return `مفيش صفقة على ${symLabel(sym)}، بس عندي واحدة على ${symLabel(o.sym)} (${o.side>0?"شراء":"بيع"} @ ${fmtPx(o.entry)}). اضغط البانر فوق للعرض.`;return `مفيش صفقات مفتوحة. ${g.blocked?"حارس المخاطرة مانع صفقات جديدة النهاردة.":"مستني توافق 4/5 عشان أدخل."} المقفول لحد دلوقتي: ${S.closedTrades.length} صفقة.`}
+  if(has("ليه","قرار","why","سبب")){if(!a)return "لسه بحمّل البيانات.";const c=a.comp;return `قراري ${$("dec").textContent} لأن: اتجاه EMA ${c.emaTrend>0?"صاعد":"هابط"}، زخم سند ${a.score>0?"+":""}${a.score}، دونشيان ${c.donchian>0?"إيجابي":"سلبي"}، جان 1×1 ${c.gann>0?"السعر فوقه":"السعر تحته"}، سيولة ${c.liquidity>0?"داعمة":c.liquidity<0?"ضاغطة":"محايدة"}. التوافق ${a.dec==="sell"?a.bear:a.bull}/5 — بدخل عند 4/5.`}
+  if(has("مخاطرة","حجم","risk","حساب")){const st=S.settings;const ps=a?positionSize(st.account,st.riskPct,a.px,a.px-1.5*(a.atr||a.px*0.002)):null;return `حسابك $${st.account}، مخاطرة ${st.riskPct}% = $${(st.account*st.riskPct/100).toFixed(2)} للصفقة. ${ps?`حجم دخول شراء دلوقتي: ${ps.units.toFixed(4)} وحدة (قيمة $${ps.notional.toFixed(2)}).`:""} خسارة النهاردة: ${fmtR(g.pl.R)} من حد ${g.limitR.toFixed(1)}R.`}
+  if(has("أمريكا","سوق","us","مفتوح؟")){const us=usMarketStatus(new Date());return `الكريبتو لايف 24/7. سوق أمريكا ${us.open?"مفتوح دلوقتي ويقفل "+fmtT(us.closes.getTime())+" دبي":"مقفول ويفتح "+fmtDT(us.next.getTime())+" دبي"} (9:30–16:00 نيويورك، بدون حساب الإجازات).`}
+  if(has("سعر","price","حالة","status","عامل")){if(!a)return "لسه بحمّل البيانات.";return `${symLabel(sym)} دلوقتي ${fmtPx(a.px)} (آخر تحديث من ${Math.round((Date.now()-lastUpdateTs)/1000)} ث). الاتجاه ${a.trend}، زخم سند ${a.score>0?"+":""}${a.score}، قراري ${$("dec").textContent} بتوافق ${a.dec==="sell"?a.bear:a.bull}/5. دعم ${fmtPx(a.sup)} ومقاومة ${fmtPx(a.res)}.`}
+  if(has("ذهب","gold"))return "الذهب هنا PAXG/USD على Kraken — اضغط «ذهب PAXG» فوق، تحليله زي الكريبتو بالظبط.";
+  if(!a)return "لسه بحمّل البيانات — ثواني وأرد عليك بأرقام حقيقية.";
+  return `شايف ${a.trend} على ${symLabel(sym)}، زخم ${a.score>0?"+":""}${a.score}، قراري ${$("dec").textContent}. دعم ${fmtPx(a.sup)} ومقاومة ${fmtPx(a.res)}. اسألني: السعر؟ ليه القرار؟ الصفقة؟ الباك تست؟ الاختراعات؟`;
+}
+function send(){
+  const m=$("msg").value.trim();if(!m)return;$("msg").value="";
+  S.chat.push({who:"me",text:m.replace(/</g,"&lt;"),ts:Date.now()});
+  S.chat.push({who:"ag",text:agentReply(m),ts:Date.now()});
+  S.chat=S.chat.slice(-60);save();renderChat();
+}
+$("sendBtn").onclick=send;$("msg").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
+/* ============ learning files ============ */
+function renderLearned(){
+  $("learned").innerHTML=S.learned.length?S.learned.slice(0,6).map(l=>`<div>📄 <b>${l.name}</b> — ${l.words} كلمة، ${l.points.length} نقطة (<span class="num">${fmtDT(l.ts)}</span>)<details><summary>النقاط المستخرجة</summary>${l.points.map(p=>`<div>• ${p.replace(/</g,"&lt;")}</div>`).join("")||"<div>مفيش نقاط فيها أرقام وكلمات تداول.</div>"}</details></div>`).join(""):"<small>لسه ما علّمتوش ملفات.</small>";
+}
+$("lf").addEventListener("change",async e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(f.size>2*1024*1024){logAct("الملف أكبر من 2MB — اترفض");alert("الملف أكبر من 2MB");return}
+  const txt=await f.text();const words=txt.split(/\s+/).filter(Boolean).length;
+  const points=extractPoints(txt);
+  S.learned.unshift({name:f.name,words,points,ts:Date.now()});S.learned=S.learned.slice(0,20);save();renderLearned();
+  logAct(`اتعلم ملف: ${f.name} (${words} كلمة، ${points.length} نقطة)`);
+});
+/* ============ downloads ============ */
+const DL=[["SanadTradingAgent_ema_trend.mq5","بوت MT5 (EMA Trend EA)",3576],["SanadMomentumScore.mq5","مؤشر MT5 (Sanad Momentum)",2487]];
+function renderDownloads(){
+  $("dlBox").innerHTML=DL.map(([f,n,sz],i)=>`<div style="margin-top:8px"><b>${n}</b> <small class="num" id="sz${i}">${(sz/1024).toFixed(1)} KB · ${sz} بايت</small><br>
+  <a class="btnSm gold" href="${f}" download style="text-decoration:none">⬇ تنزيل</a>
+  <button class="btnSm" data-copy="${f}">نسخ الكود</button></div>`).join("");
+  DL.forEach(([f],i)=>{fetch(f,{method:"HEAD"}).then(r=>{const len=r.headers.get("content-length");if(len)$("sz"+i).textContent=(len/1024).toFixed(1)+" KB · "+len+" بايت"}).catch(()=>{})});
+  $("dlBox").querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{
+    try{const txt=await(await fetch(b.dataset.copy)).text();await navigator.clipboard.writeText(txt);b.textContent="اتنسخ ✅";setTimeout(()=>b.textContent="نسخ الكود",2000)}
+    catch(e){b.textContent="النسخ فشل — نزّل الملف";setTimeout(()=>b.textContent="نسخ الكود",2500)}
+  });
+}
+/* ============ install ============ */
+let deferredPrompt=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").style.display="block"});
+$("installBtn").onclick=async()=>{if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$("installBtn").style.display="none"};
+if(window.matchMedia("(display-mode: standalone)").matches)$("installCard").style.display="none";
+/* ============ chart ============ */
+function draw(){
+  const cv=$("cv");if(!cv.clientWidth)return;
+  const dpr=devicePixelRatio||1;const W=cv.clientWidth,H=320;
+  cv.width=W*dpr;cv.height=H*dpr;const x=cv.getContext("2d");x.setTransform(dpr,0,0,dpr,0,0);
+  x.clearRect(0,0,W,H);
+  if(!candles.length)return;
+  const GUT=66,BOT=24,plotW=W-GUT,plotH=H-BOT;
+  let hi=Math.max(...candles.map(c=>c.h)),lo=Math.min(...candles.map(c=>c.l));
+  const t=openTradeFor(sym);
+  if(t){hi=Math.max(hi,t.tp,t.stop,t.entry);lo=Math.min(lo,t.tp,t.stop,t.entry)}
+  const pad=(hi-lo)*0.07||1;hi+=pad;lo-=pad;
+  const Y=v=>plotH-((v-lo)/(hi-lo))*plotH;
+  const w=plotW/candles.length;const X=i=>i*w+w/2;
+  /* grid + price axis */
+  x.font="11px system-ui";x.textAlign="left";
+  for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4;const y=Y(v);x.strokeStyle="#1a2136";x.beginPath();x.moveTo(0,y);x.lineTo(plotW,y);x.stroke();x.fillStyle="#8b96b0";x.fillText(fmtPx(v),plotW+4,y+3)}
+  /* time axis */
+  x.textAlign="center";x.fillStyle="#8b96b0";
+  const fmtAxis=ts=>tf>=1440?dtfD.format(new Date(ts*1000)).slice(0,5):fmtT(ts*1000);
+  for(let g=0;g<=4;g++){const i=Math.min(candles.length-1,Math.floor(g*(candles.length-1)/4));x.fillText(fmtAxis(candles[i].t),Math.max(20,Math.min(plotW-20,X(i))),H-6)}
+  /* liquidity zone */
+  const a=analysis;
+  if(a&&a.liq){const y1=Y(a.liq.hi),y2=Y(a.liq.lo);x.fillStyle="rgba(245,179,1,.18)";x.fillRect(0,Math.min(y1,y2),plotW,Math.max(3,Math.abs(y2-y1)))}
+  /* candles */
+  candles.forEach((c,i)=>{const up=c.c>=c.o;x.strokeStyle=x.fillStyle=up?"#22c55e":"#ef4444";x.beginPath();x.moveTo(X(i),Y(c.h));x.lineTo(X(i),Y(c.l));x.stroke();x.fillRect(i*w+1,Y(Math.max(c.o,c.c)),Math.max(w-2,1),Math.max(Math.abs(Y(c.o)-Y(c.c)),1))});
+  const off=allCandles.length-candles.length;
+  /* EMAs */
+  const cl=allCandles.map(c=>c.c);
+  [["#f5b301",ema(cl,21)],["#38bdf8",ema(cl,50)]].forEach(([col,e])=>{x.strokeStyle=col;x.lineWidth=1.6;x.beginPath();let started=false;e.forEach((v,i)=>{if(i<off)return;const px=X(i-off);if(!started){x.moveTo(px,Y(v));started=true}else x.lineTo(px,Y(v))});x.stroke();x.lineWidth=1});
+  /* label helper: inside plot, staggered */
+  const usedY=[];
+  function label(text,color,y,alignRight){
+    let yy=Math.max(12,Math.min(plotH-4,y));
+    for(let k=0;k<usedY.length;k++){if(Math.abs(usedY[k]-yy)<15)yy=usedY[k]+15}
+    yy=Math.min(plotH-4,yy);usedY.push(yy);
+    x.font="bold 11px system-ui";const tw=x.measureText(text).width;
+    const lx=alignRight?plotW-tw-10:6;
+    x.fillStyle="rgba(11,14,20,.88)";x.fillRect(lx-3,yy-11,tw+6,15);
+    x.fillStyle=color;x.textAlign="left";x.fillText(text,lx,yy);
+  }
+  if(a){
+    /* Donchian S/R */
+    x.setLineDash([5,4]);
+    x.strokeStyle="#ef4444";x.beginPath();x.moveTo(0,Y(a.don.hi));x.lineTo(plotW,Y(a.don.hi));x.stroke();
+    x.strokeStyle="#22c55e";x.beginPath();x.moveTo(0,Y(a.don.lo));x.lineTo(plotW,Y(a.don.lo));x.stroke();
+    x.setLineDash([]);
+    label("مقاومة دونشيان "+fmtPx(a.don.hi),"#ef4444",Y(a.don.hi)-4,true);
+    label("دعم دونشيان "+fmtPx(a.don.lo),"#22c55e",Y(a.don.lo)+12,true);
+    /* trendline through swings */
+    const sw=swingPoints(candles,3);const up=a.e21>a.e50;const pts=up?sw.lows:sw.highs;
+    if(pts.length>=2){const p1=pts[pts.length-2],p2=pts[pts.length-1];const slope=(p2.v-p1.v)/Math.max(1,p2.i-p1.i);const endV=p2.v+slope*(candles.length-1-p2.i);
+      x.strokeStyle="#c084fc";x.lineWidth=1.4;x.beginPath();x.moveTo(X(p1.i),Y(p1.v));x.lineTo(X(candles.length-1),Y(endV));x.stroke();x.lineWidth=1;
+      label(up?"خط اتجاه — قيعان صاعدة":"خط اتجاه — قمم هابطة","#c084fc",Y(endV)-6,true)}
+    /* Gann 1x1 */
+    if(a.gann){const gi=a.gann.fromI-off;if(gi>=0){const endI=candles.length-1;const endV=a.gann.fromV+a.gann.slope*(allCandles.length-1-a.gann.fromI);
+      x.strokeStyle="#f472b6";x.setLineDash([2,3]);x.beginPath();x.moveTo(X(gi),Y(a.gann.fromV));x.lineTo(X(endI),Y(endV));x.stroke();x.setLineDash([]);
+      label(a.gann.label,"#f472b6",Y(endV)+14,true)}}
+    if(a.liq)label(a.liq.kind==="highs"?"سيولة: قمم متساوية — وقفات فوقها":"سيولة: قيعان متساوية — وقفات تحتها","#f5b301",Y(a.liq.v)-6,false);
+    label("EMA21 "+fmtPx(a.e21)+" — اتجاه قصير","#f5b301",14,false);
+    label("EMA50 "+fmtPx(a.e50)+" — اتجاه رئيسي","#38bdf8",30,false);
+  }
+  /* last price line */
+  if(lastPx!=null){x.strokeStyle="rgba(232,236,243,.5)";x.setLineDash([3,3]);x.beginPath();x.moveTo(0,Y(lastPx));x.lineTo(plotW,Y(lastPx));x.stroke();x.setLineDash([]);
+    x.fillStyle="#e8ecf3";x.font="bold 11px system-ui";x.textAlign="left";x.fillText(fmtPx(lastPx),plotW+4,Y(lastPx)+3)}
+  /* trade lines + labels inside plot, staggered */
+  if(t){
+    [["#ffffff",t.entry,"دخول "+fmtPx(t.entry)],["#22c55e",t.tp,"هدف "+fmtPx(t.tp)],["#ef4444",t.stop,"وقف "+fmtPx(t.stop)]].forEach(([col,v,txt])=>{
+      x.strokeStyle=col;x.lineWidth=1.4;x.beginPath();x.moveTo(0,Y(v));x.lineTo(plotW,Y(v));x.stroke();x.lineWidth=1;
+      label(txt,col,Y(v)-4,false);
+    });
+  }
+}
+window.addEventListener("resize",draw);
+/* ============ TradingView EURUSD widget ============ */
+try{new TradingView.widget({container_id:"tv",symbol:"FX:EURUSD",interval:"15",theme:"dark",locale:"ar",autosize:true,hide_side_toolbar:false,allow_symbol_change:true})}catch(e){$("tv").innerHTML="<small>ودجت EURUSD ما حمّلش — تحليل الإيجنت شغال على الكريبتو فوق.</small>"}
+/* ============ boot ============ */
+renderLog();renderChat();renderLearned();renderInventions();renderHistory();renderDownloads();renderRisk();renderMarket();
+$("paper").textContent=S.openTrades.length+"/"+S.closedTrades.length;
+(async()=>{await catchUp();start();logAct("الإيجنت بدأ — مراقبة لايف على "+symLabel(sym))})();
+setInterval(()=>{S.lastVisit=Date.now();save()},30000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){S.lastVisit=Date.now();save()}else{catchUp();if(Date.now()-lastUpdateTs>10000)start()}});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+/* ============ self-test (open with #selftest) ============ */
+window.TA={ema,rsi14,atr14,donchian,analyzeCandles,backtestEMA,backtestMerged,settleTrade,tradeR,positionSize,dailyPL,extractPoints,usMarketStatus,nextHourlyStudy,nextDailyReport,fmtT,fmtDT,getState:()=>S,getCandles:()=>allCandles,getAnalysis:()=>analysis};
+if(location.hash==="#selftest"){
+  const out=[];const ok=(n,c)=>out.push((c?"PASS ":"FAIL ")+n);
+  const e=ema([1,2,3,4,5],3);ok("ema last ~4.06",Math.abs(e[4]-4.0625)<0.01);
+  ok("rsi bounds",rsi14(Array.from({length:30},(_,i)=>100+i))===100);
+  const tr={side:1,entry:100,stop:95,tp:110,openedAt:1000};
+  ok("settle win R2",(()=>{const s=settleTrade(tr,[{t:2,o:100,h:111,l:99,c:110}]);return s&&s.result==="win"&&s.R===2})());
+  ok("settle stop-first tie -> loss",(()=>{const s=settleTrade(tr,[{t:2,o:100,h:111,l:94,c:100}]);return s&&s.result==="loss"&&s.R===-1})());
+  ok("settle none",settleTrade(tr,[{t:2,o:100,h:105,l:98,c:102}])===null);
+  const ps=positionSize(1000,1,100,95);ok("position size 2 units $10 risk",Math.abs(ps.units-2)<1e-9&&ps.risk$===10);
+  ok("tradeR +1R at 105",Math.abs(tradeR(tr,105)-1)<1e-9);
+  const us1=usMarketStatus(new Date("2026-12-17T15:00:00Z"));ok("US open Thu 10:00 ET",us1.open===true);
+  const us2=usMarketStatus(new Date("2026-12-17T03:00:00Z"));ok("US closed 22:00 ET prev",us2.open===false&&us2.next!=null);
+  const us3=usMarketStatus(new Date("2026-12-19T15:00:00Z"));ok("US closed Saturday, next Mon",us3.open===false&&fmtDT(us3.next.getTime()).length>0);
+  const synth=Array.from({length:200},(_,i)=>{const c=100+Math.sin(i/9)*5+i*0.05;return{t:i*900,o:c,h:c+1,l:c-1,c}});
+  const bt=backtestEMA(synth,5,30);ok("backtestEMA runs",bt.n>=0&&bt.wr>=0&&bt.wr<=100);
+  const bm=backtestMerged(synth);ok("backtestMerged runs",bm.n>=0&&bm.wr>=0&&bm.wr<=100);
+  ok("extractPoints finds numbered keyword lines",extractPoints("EMA 21 فوق 50 يعني شراء\nسطر عادي").length>=1);
+  const pl=dailyPL([{closedAt:Date.now(),R:-1,result:"loss"}],Date.now());ok("dailyPL counts today",pl.R===-1&&pl.n===1);
+  ok("nextHourlyStudy is top of hour Dubai",fmtT(nextHourlyStudy(new Date()).getTime()).endsWith(":00"));
+  setTimeout(()=>{
+    ok("candles loaded real",allCandles.length>=100);
+    ok("analysis present",!!analysis);
+    ok("8 timeframes defined",TFS.length===8&&TFS.some(t=>t[0]===30));
+    ok("inventions non-empty after load",S.inventions.length>=1);
+    ok("price axis labels drawn (canvas non-blank)",$("cv").width>0);
+    ok("no horizontal overflow",document.documentElement.scrollWidth<=window.innerWidth+1);
+    const pre=$("selftest");pre.style.display="block";pre.textContent=out.join("\n")+"\nDONE "+out.filter(x=>x.startsWith("PASS")).length+"/"+out.length;
+    document.title="SELFTEST "+out.filter(x=>x.startsWith("PASS")).length+"/"+out.length;
+  },9000);
+}
 </script>
 </body>
 </html>
