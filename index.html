@@ -172,7 +172,7 @@ pre#selftest{white-space:pre-wrap;font-size:12px;direction:ltr;text-align:left;b
 
 <div class="card">
   <h3>شارت فوريكس EURUSD (ودجت TradingView — مرجع عرض)</h3>
-  <small>تحليل الإيجنت شغال دلوقتي على الفوريكس والأسهم من الشيبس فوق (EURUSD/GBPUSD/USDJPY/XAUUSD/SPY/NVDA/AAPL — بيانات Stooq). الودجت ده مرجع بصري بس.</small>
+  <small>تحليل الإيجنت شغال دلوقتي على الفوريكس والأسهم من الشيبس فوق (EURUSD/GBPUSD/USDJPY/XAUUSD/SPY/NVDA/AAPL — بيانات Yahoo Finance، والذهب عقود GC=F). الودجت ده مرجع بصري بس.</small>
   <div id="tv" style="height:380px;margin-top:6px"></div>
 </div>
 <pre id="selftest"></pre>
@@ -425,17 +425,27 @@ function yahooParams(interval){
   if(interval<=30)return["30m","1mo"];if(interval<=60)return["60m","3mo"];if(interval<=240)return["60m","6mo"];
   if(interval<=1440)return["1d","1y"];return["1wk","5y"];
 }
+function parseYahooChart(j){
+  const res=j&&j.chart&&j.chart.result&&j.chart.result[0];
+  if(!res||!res.timestamp||!res.indicators||!res.indicators.quote||!res.indicators.quote[0])return[];
+  const q=res.indicators.quote[0];const out=[];
+  for(let i=0;i<res.timestamp.length;i++){const c=q.close[i];if(c==null||!isFinite(c))continue;out.push({t:res.timestamp[i],o:q.open[i]??c,h:q.high[i]??c,l:q.low[i]??c,c})}
+  return out;
+}
 async function fetchYahoo(s,interval){
   const ys=YAHOO_SYM[s];if(!ys)throw new Error("no yahoo symbol for "+s);
   const[iv,rg]=yahooParams(interval);
-  const url=`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ys)}?interval=${iv}&range=${rg}`;
-  const r=await fetch(url);if(!r.ok)throw new Error("Yahoo HTTP "+r.status);
-  const j=await r.json();const res=j&&j.chart&&j.chart.result&&j.chart.result[0];
-  if(!res||!res.timestamp)throw new Error("Yahoo: no data");
-  const q=res.indicators.quote[0];const out=[];
-  for(let i=0;i<res.timestamp.length;i++){const c=q.close[i];if(c==null)continue;out.push({t:res.timestamp[i],o:q.open[i]??c,h:q.high[i]??c,l:q.low[i]??c,c})}
-  if(!out.length)throw new Error("Yahoo: no candles");
-  return interval===240?aggregateCandles(out,240):out;
+  let lastErr=null;
+  for(const host of["query1.finance.yahoo.com","query2.finance.yahoo.com"]){
+    try{
+      const url=`https://${host}/v8/finance/chart/${encodeURIComponent(ys)}?interval=${iv}&range=${rg}`;
+      const r=await fetch(url);if(!r.ok)throw new Error("Yahoo HTTP "+r.status);
+      const out=parseYahooChart(await r.json());
+      if(!out.length)throw new Error("Yahoo: no candles");
+      return interval===240?aggregateCandles(out,240):out;
+    }catch(e){lastErr=e}
+  }
+  throw lastErr||new Error("Yahoo unreachable");
 }
 async function fetchAnyOHLC(s,interval){
   if(symKind(s)!=="stooq")return fetchOHLC(s,interval);
@@ -443,13 +453,13 @@ async function fetchAnyOHLC(s,interval){
 }
 async function fetchAnyPrice(s){
   if(symKind(s)!=="stooq")return fetchTicker(s);
-  const cs=await fetchAnyOHLC(s,1440);return cs[cs.length-1].c;
+  const cs=await fetchAnyOHLC(s,5);return cs[cs.length-1].c;
 }
 let histInflight=false,histRetryMs=5000;
 async function loadHist(){
   if(histInflight)return;histInflight=true;
   const stooq=symKind(sym)==="stooq";
-  loading=true;$("loading").style.display="flex";$("loading").textContent=stooq?"بيحمّل شموع حقيقية من Stooq…":"بيحمّل شموع حقيقية من Kraken…";
+  loading=true;$("loading").style.display="flex";$("loading").textContent=stooq?"بيحمّل شموع حقيقية من Yahoo…":"بيحمّل شموع حقيقية من Kraken…";
   try{
     const cs=await fetchAnyOHLC(sym,tf);
     allCandles=cs.slice(-300);candles=allCandles.slice(-140);
@@ -465,7 +475,7 @@ let lastCandleTs=0,stooqTimer=null;
 async function stooqPoll(){
   if(symKind(sym)!=="stooq"||document.visibilityState!=="visible")return;
   try{
-    const cs=await fetchStooq(sym,tf);
+    const cs=await fetchAnyOHLC(sym,tf);
     const prevLast=allCandles.length?allCandles[allCandles.length-1].t:0;
     allCandles=cs.slice(-300);candles=allCandles.slice(-140);
     const lc=candles[candles.length-1];if(!lc)return;
@@ -503,7 +513,7 @@ function connectWS(){
 }
 function start(){
   wsRetryMs=3000;
-  $("symName").textContent=symLabel(sym)+" · "+sym+(symKind(sym)==="stooq"?" · Stooq"+(tf<5?" · أدق فريم متاح 5د":""):" · Kraken");
+  $("symName").textContent=symLabel(sym)+" · "+sym+(symKind(sym)==="stooq"?" · Yahoo":" · Kraken");
   if(stooqTimer){clearInterval(stooqTimer);stooqTimer=null}
   loadHist();
   if(symKind(sym)==="stooq"){
@@ -634,7 +644,7 @@ async function catchUp(){
   const mins=Math.round((now-prev)/60000);const parts=[];
   for(const t of [...S.openTrades]){
     try{
-      const cs=symKind(t.sym)==="stooq"?await fetchStooq(t.sym,15):await fetchOHLC(t.sym,15,Math.max(prev,t.openedAt)-900000);
+      const cs=symKind(t.sym)==="stooq"?await fetchAnyOHLC(t.sym,15):await fetchOHLC(t.sym,15,Math.max(prev,t.openedAt)-900000);
       const s=settleTrade(t,cs.filter(c=>c.t*1000>prev-900000));
       if(s){closeTrade(t,s.exit,s.R,s.result,s.reason+" (أثناء غيابك)",s.at);parts.push(`${symLabel(t.sym)}: اتقفلت ${s.result==="win"?"هدف ✅":"وقف ❌"} (${fmtR(s.R)})`)}
       else{const px=await fetchAnyPrice(t.sym);parts.push(`${symLabel(t.sym)}: لسه مفتوحة، دلوقتي ${fmtR(tradeR(t,px))}`)}
@@ -698,9 +708,9 @@ function agentReply(q){
   if(has("مخاطرة","حجم","risk","حساب")){const st=S.settings;const ps=a?positionSize(st.account,st.riskPct,a.px,a.px-1.5*(a.atr||a.px*0.002)):null;return `حسابك $${st.account}، مخاطرة ${st.riskPct}% = $${(st.account*st.riskPct/100).toFixed(2)} للصفقة. ${ps?`حجم دخول شراء دلوقتي: ${ps.units.toFixed(4)} وحدة (قيمة $${ps.notional.toFixed(2)}).`:""} خسارة النهاردة: ${fmtR(g.pl.R)} من حد ${g.limitR.toFixed(1)}R.`}
   if(has("أمريكا","سوق","us","مفتوح؟")){const us=usMarketStatus(new Date());return `الكريبتو لايف 24/7. سوق أمريكا ${us.open?"مفتوح دلوقتي ويقفل "+(us.closes?fmtT(us.closes.getTime()):"16:00 نيويورك")+" دبي":"مقفول ويفتح "+(us.next?fmtDT(us.next.getTime())+" دبي":"9:30 نيويورك")} (9:30–16:00 نيويورك، بدون حساب الإجازات).`}
   if(has("سعر","price","حالة","status","عامل")){if(!a)return "لسه بحمّل البيانات.";return `${symLabel(sym)} دلوقتي ${fmtPx(a.px)} (آخر تحديث من ${Math.round((Date.now()-lastUpdateTs)/1000)} ث). الاتجاه ${a.trend}، زخم سند ${a.score>0?"+":""}${a.score}، قراري ${$("dec").textContent} بتوافق ${a.dec==="sell"?a.bear:a.bull}/5. دعم ${fmtPx(a.sup)} ومقاومة ${fmtPx(a.res)}.`}
-  if(has("ذهب","gold"))return "الذهب عندك اختيارين فوق: «ذهب PAXG» لايف على Kraken، و«ذهب XAUUSD» من Stooq (سوق الفوريكس). الاتنين بيتحللوا وبيتفتح عليهم ورقي.";
-  if(has("فوريكس","يورو","eurusd","جنيه","ين","forex"))return "الفوريكس شغال من الشيبس فوق: EURUSD وGBPUSD وUSDJPY وXAUUSD — بيانات Stooq بتتحدّث كل 45 ثانية، والتحليل والخطوط والصفقات الورقية شغالة عليهم. السوق بيقفل الجمعة 17:00 نيويورك وبيفتح الأحد 17:00.";
-  if(has("سهم","أسهم","spy","nvda","aapl","إنفيديا","آبل","stock"))return "الأسهم الأمريكية من الشيبس فوق: SPY وNVDA وAAPL — بيانات Stooq كل 45 ثانية وقت السوق (9:30–16:00 نيويورك). بره السوق بيعرض آخر سعر من غير حركة وهمية ومفيش صفقات جديدة.";
+  if(has("ذهب","gold"))return "الذهب عندك اختيارين فوق: «ذهب PAXG» لايف على Kraken، و«ذهب XAUUSD» عقود ذهب GC=F من Yahoo. الاتنين بيتحللوا وبيتفتح عليهم ورقي.";
+  if(has("فوريكس","يورو","eurusd","جنيه","ين","forex"))return "الفوريكس شغال من الشيبس فوق: EURUSD وGBPUSD وUSDJPY وXAUUSD — بيانات Yahoo بتتحدّث كل 45 ثانية، والتحليل والخطوط والصفقات الورقية شغالة عليهم. السوق بيقفل الجمعة 17:00 نيويورك وبيفتح الأحد 17:00.";
+  if(has("سهم","أسهم","spy","nvda","aapl","إنفيديا","آبل","stock"))return "الأسهم الأمريكية من الشيبس فوق: SPY وNVDA وAAPL — بيانات Yahoo كل 45 ثانية وقت السوق (9:30–16:00 نيويورك). بره السوق بيعرض آخر سعر من غير حركة وهمية ومفيش صفقات جديدة.";
   if(!a)return "لسه بحمّل البيانات — ثواني وأرد عليك بأرقام حقيقية.";
   return `شايف ${a.trend} على ${symLabel(sym)}، زخم ${a.score>0?"+":""}${a.score}، قراري ${$("dec").textContent}. دعم ${fmtPx(a.sup)} ومقاومة ${fmtPx(a.res)}. اسألني: السعر؟ ليه القرار؟ الصفقة؟ الباك تست؟ الاختراعات؟`;
 }
@@ -834,7 +844,7 @@ setInterval(()=>{S.lastVisit=Date.now();save()},30000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){S.lastVisit=Date.now();save()}else{(async()=>{await catchUp();if(Date.now()-lastUpdateTs>10000)start()})()}});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* ============ self-test (open with #selftest) ============ */
-window.TA={ema,rsi14,atr14,donchian,analyzeCandles,backtestEMA,backtestMerged,settleTrade,tradeR,positionSize,dailyPL,extractPoints,extractLearnings,parseStooqCSV,aggregateCandles,stooqIntervalFor,forexMarketStatus,marketStatusFor,symKind,usMarketStatus,nextHourlyStudy,nextDailyReport,fmtT,fmtDT,getState:()=>S,getCandles:()=>allCandles,getAnalysis:()=>analysis};
+window.TA={ema,rsi14,atr14,donchian,analyzeCandles,backtestEMA,backtestMerged,settleTrade,tradeR,positionSize,dailyPL,extractPoints,extractLearnings,parseStooqCSV,parseYahooChart,yahooParams,aggregateCandles,stooqIntervalFor,forexMarketStatus,marketStatusFor,symKind,usMarketStatus,nextHourlyStudy,nextDailyReport,fmtT,fmtDT,getState:()=>S,getCandles:()=>allCandles,getAnalysis:()=>analysis};
 if(location.hash==="#selftest"){
   const out=[];const ok=(n,c)=>out.push((c?"PASS ":"FAIL ")+n);
   const e=ema([1,2,3,4,5],3);ok("ema last ~4.06",Math.abs(e[4]-4.0625)<0.01);
@@ -860,6 +870,10 @@ if(location.hash==="#selftest"){
   ok("parseStooqCSV garbage -> empty",parseStooqCSV("nope").length===0);
   const agg=aggregateCandles(pc,15);ok("aggregate 5m->15m one bucket",agg.length===1&&agg[0].o===1.10&&agg[0].c===1.118&&agg[0].h===1.12);
   ok("stooqIntervalFor",stooqIntervalFor(15)==="5"&&stooqIntervalFor(1440)==="d"&&stooqIntervalFor(10080)==="w");
+  const yj={chart:{result:[{timestamp:[1000,1300,1600,1900],indicators:{quote:[{open:[1.07,1.071,null,1.073],high:[1.072,1.072,null,1.074],low:[1.069,1.07,null,1.072],close:[1.071,1.0715,null,1.0735]}]}}]}};
+  const yc=parseYahooChart(yj);ok("parseYahooChart skips null closes",yc.length===3&&yc[2].c===1.0735&&yc[0].t===1000);
+  ok("parseYahooChart garbage -> empty",parseYahooChart({}).length===0&&parseYahooChart(null).length===0);
+  ok("yahooParams map",yahooParams(1)[0]==="1m"&&yahooParams(15)[0]==="15m"&&yahooParams(240)[0]==="60m"&&yahooParams(10080)[0]==="1wk");
   ok("forex open Thu",forexMarketStatus(new Date("2026-12-17T15:00:00Z")).open===true);
   ok("forex closed Sat",forexMarketStatus(new Date("2026-12-19T15:00:00Z")).open===false);
   ok("marketStatusFor EURUSD forex kind",marketStatusFor("EURUSD").kind==="forex"&&marketStatusFor("SPY").kind==="stock"&&marketStatusFor("XBT/USD").open===true);
