@@ -1,5 +1,5 @@
-const CACHE="ta-v16";
-const CORE=["./","index.html","manifest.json","icon.png","icon-512.png","vendor/pdf.min.js","vendor/pdf.worker.min.js"];
+const CACHE="ta-v17";
+const CORE=["./","index.html","manifest.json","icon.png","icon-512.png"];
 self.addEventListener("install",e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));
 });
