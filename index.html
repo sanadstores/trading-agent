@@ -56,7 +56,7 @@ details{margin-top:4px}summary{cursor:pointer;color:#8b96b0;font-size:13px}
 .hdr{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
 .mkt{font-size:12px;background:#171c28;border:1px solid #26304a;border-radius:20px;padding:5px 10px}
 pre#selftest{white-space:pre-wrap;font-size:12px;direction:ltr;text-align:left;background:#000;color:#0f0;padding:10px;margin-top:10px;display:none}
-/* ta-v12 clean UI: one live chart, numbers only */
+/* ta-v13: ta-v12 clean UI + books layer (Wyckoff volume, Livermore pivot, Carret/Selden breaker, 10-source library) */
 body{max-width:900px;padding:8px}
 .chiprow{display:flex;gap:6px;overflow-x:auto;flex-wrap:nowrap;padding:2px 0 6px;scrollbar-width:none}
 .chiprow::-webkit-scrollbar{display:none}
@@ -444,6 +444,23 @@ function confluence(cs,opts){
   }
   return{clusters:clusters.map(c=>({v:c.v,n:c.n,schools:[...c.schools],tags:c.tags})),atr,fib,mur,gan};
 }
+/* ---------- books layer (2026-12-18): Wyckoff volume, Livermore pivot, Carret/Selden breaker ---------- */
+function volumeRatio(cs){
+  /* Wyckoff: last CLOSED candle volume vs avg of previous 20; null when volume data absent (e.g. forex) */
+  if(!cs||cs.length<22)return null;
+  const i=cs.length-2;let sum=0,n=0;
+  for(let j=i-20;j<i;j++){const v=cs[j]&&cs[j].v;if(v>0){sum+=v;n++}}
+  const last=cs[i]&&cs[i].v;
+  if(!n||!(last>0))return null;
+  return Math.round(last/(sum/n)*100)/100;
+}
+function consecLossesToday(closed,now){
+  /* Carret/Selden circuit breaker: consecutive losing closes today (Dubai), newest first */
+  const day=fmtDT(now||Date.now()).slice(0,10);let k=0;
+  const today=(closed||[]).filter(t=>fmtDT(t.closedAt).slice(0,10)===day).sort((a,b)=>b.closedAt-a.closedAt);
+  for(const t of today){if(t.result==="loss"&&(t.R||0)<0)k++;else break}
+  return k;
+}
 /* ---------- scalp signal: trend-only, confluence entry, tight stop, >=2:1 ---------- */
 function scalpSignal(cs,htf1,htf4,tfMin,opts){
   opts=opts||{};
@@ -485,7 +502,11 @@ function scalpSignal(cs,htf1,htf4,tfMin,opts){
   if(ch.dir===side&&ch.target&&((side>0&&ch.target>target)||(side<0&&ch.target<target)))target=ch.target;
   const rr=Math.abs(target-entry)/risk;
   if(rr<2)return{ok:false,reason:"عائد",trend,conf,near};
-  return{ok:true,side,entry,stop,target,rr:Math.round(rr*100)/100,trend,near,cp,ch,conf,atr,sb,timeStop:40};
+  /* Wyckoff volume tag (preferential, recorded separately per backtest verdict — not a hard gate) */
+  const volRatio=volumeRatio(cs);const volOk=volRatio!=null&&volRatio>=1.5;
+  /* Livermore pivotal point: recent BOS in trend direction = line of least resistance defined */
+  const pivot=!!(sb&&sb.latest&&sb.latest.type==="BOS"&&sb.latest.dir===side&&(cs.length-1-sb.latest.i)<=10);
+  return{ok:true,side,entry,stop,target,rr:Math.round(rr*100)/100,trend,near,cp,ch,conf,atr,sb,timeStop:40,volRatio,volOk,pivot};
 }
 function analyzeCandles(cs){
   if(cs.length<55)return null;
@@ -642,7 +663,7 @@ async function fetchOHLC(s,interval,since){
   if(j.error&&j.error.length)throw new Error(Array.isArray(j.error)?j.error.join(","):String(j.error));
   const key=Object.keys(j.result).find(k=>k!=="last");
   if(!key)throw new Error("Kraken: no candles in response");
-  return j.result[key].map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4]}));
+  return j.result[key].map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[6]||0}));
 }
 async function fetchTicker(s){
   const r=await fetch(`https://api.kraken.com/0/public/Ticker?pair=${pairOf(s)}`);const j=await r.json().catch(()=>null);
@@ -662,15 +683,15 @@ async function fetchTextProxied(url){
 function parseStooqCSV(text){
   const lines=text.trim().split(/\r?\n/);if(lines.length<2)return[];
   const head=lines[0].split(",").map(h=>h.trim().toLowerCase());
-  const iD=head.indexOf("date"),iT=head.indexOf("time"),iO=head.indexOf("open"),iH=head.indexOf("high"),iL=head.indexOf("low"),iC=head.indexOf("close");
+  const iD=head.indexOf("date"),iT=head.indexOf("time"),iO=head.indexOf("open"),iH=head.indexOf("high"),iL=head.indexOf("low"),iC=head.indexOf("close"),iV=head.indexOf("volume");
   const out=[];
   for(let i=1;i<lines.length;i++){
     const p=lines[i].split(",");if(p.length<head.length)continue;
     const dt=p[iD].trim();const tm=iT>=0?p[iT].trim():"00:00:00";
     const t=Math.floor(Date.parse(dt+"T"+(tm.length===5?tm+":00":tm)+"Z")/1000);
-    const o=+p[iO],h=+p[iH],l=+p[iL],c=+p[iC];
+    const o=+p[iO],h=+p[iH],l=+p[iL],c=+p[iC],v=iV>=0?+p[iV]||0:0;
     if(!isFinite(t)||!isFinite(c))continue;
-    out.push({t,o,h,l,c});
+    out.push({t,o,h,l,c,v});
   }
   return out;
 }
@@ -678,8 +699,8 @@ function aggregateCandles(cs,minutes){
   if(minutes<=5)return cs;
   const step=minutes*60;const map=new Map();
   cs.forEach(c=>{const b=Math.floor(c.t/step)*step;const ex=map.get(b);
-    if(!ex)map.set(b,{t:b,o:c.o,h:c.h,l:c.l,c:c.c});
-    else{ex.h=Math.max(ex.h,c.h);ex.l=Math.min(ex.l,c.l);ex.c=c.c}});
+    if(!ex)map.set(b,{t:b,o:c.o,h:c.h,l:c.l,c:c.c,v:c.v||0});
+    else{ex.h=Math.max(ex.h,c.h);ex.l=Math.min(ex.l,c.l);ex.c=c.c;ex.v=(ex.v||0)+(c.v||0)}});
   return[...map.values()].sort((a,b)=>a.t-b.t);
 }
 function stooqIntervalFor(interval){if(interval>=10080)return"w";if(interval>=1440)return"d";return"5"}
@@ -703,7 +724,7 @@ function parseYahooChart(j){
   const res=j&&j.chart&&j.chart.result&&j.chart.result[0];
   if(!res||!res.timestamp||!res.indicators||!res.indicators.quote||!res.indicators.quote[0])return[];
   const q=res.indicators.quote[0];const out=[];
-  for(let i=0;i<res.timestamp.length;i++){const c=q.close[i];if(c==null||!isFinite(c))continue;out.push({t:res.timestamp[i],o:q.open[i]??c,h:q.high[i]??c,l:q.low[i]??c,c})}
+  for(let i=0;i<res.timestamp.length;i++){const c=q.close[i];if(c==null||!isFinite(c))continue;out.push({t:res.timestamp[i],o:q.open[i]??c,h:q.high[i]??c,l:q.low[i]??c,c,v:(q.volume&&q.volume[i])||0})}
   return out;
 }
 async function fetchYahoo(s,interval){
@@ -776,7 +797,7 @@ function connectWS(){
   ws.onopen=()=>{wsAlive=true;wsRetryMs=3000;ws.send(JSON.stringify({method:"subscribe",params:{channel:"ohlc",symbol:[sym],interval:tf}}));ws.send(JSON.stringify({method:"subscribe",params:{channel:"ticker",symbol:[sym]}}))};
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(!m.data||!m.data.length)return;const d=m.data[0];
     if(m.channel==="ticker"){setPrice(+d.last);return}
-    if(m.channel==="ohlc"){const c={t:Math.floor(new Date(d.interval_begin).getTime()/1000),o:+d.open,h:+d.high,l:+d.low,c:+d.close};
+    if(m.channel==="ohlc"){const c={t:Math.floor(new Date(d.interval_begin).getTime()/1000),o:+d.open,h:+d.high,l:+d.low,c:+d.close,v:+d.volume||0};
       const last=candles[candles.length-1];
       if(last&&last.t===c.t){candles[candles.length-1]=c;allCandles[allCandles.length-1]=c}
       else{candles.push(c);allCandles.push(c);if(candles.length>140)candles.shift();if(allCandles.length>300)allCandles.shift();refreshAnalysis(false)}
@@ -863,7 +884,10 @@ function refreshAnalysis(force){
     ["نموذج شموع",a.cp.name||"—"],
     ["نموذج رسومي",a.ch.name||"—"],
     ["هيكل السوق",a.sb?(a.sb.trend>0?"صاعد":a.sb.trend<0?"هابط":"—")+(a.sb.latest?` · آخر كسر ${a.sb.latest.type} عند ${fmtPx(a.sb.latest.price)}`:""):"—"],
-    ["اتجاه 1س / 4س",(htfTrend(htf1)>0?"↑":htfTrend(htf1)<0?"↓":"—")+" / "+(htfTrend(htf4)>0?"↑":htfTrend(htf4)<0?"↓":"—")]
+    ["اتجاه 1س / 4س",(htfTrend(htf1)>0?"↑":htfTrend(htf1)<0?"↓":"—")+" / "+(htfTrend(htf4)>0?"↑":htfTrend(htf4)<0?"↓":"—")],
+    ["حجم وايكوف",(()=>{const vr=volumeRatio(allCandles);return vr==null?"— (مفيش بيانات حجم)":vr+"× متوسط 20"+(vr>=1.5?" ✓ كسر بحجم":"")})()],
+    ["محوري ليفيرمور",(()=>{const s=a.sb;return s&&s.latest&&s.latest.type==="BOS"&&(allCandles.length-1-s.latest.i)<=10?"BOS حديث — خط المقاومة الأقل اتعرّف ✓":"—"})()],
+    ["قاطع الخسائر",(()=>{const g=dailyGuard();return g.breaker?"شغال 🛑 خسارتين متتاليتين — توقف اليوم":g.consec===1?"خسارة واحدة متتالية — اللي بعدها توقف":"—"})()]
   ].map(([k,v])=>`<div class="kv"><span>${k}</span><b>${v}</b></div>`).join("");
   const sg0=scalpSignal(allCandles,htf1,htf4,tf);lastScalp=sg0;
   const eyeWhat=`سكالبينج مع الاتجاه بس: اتجاه 4س ${htfTrend(htf4)>0?"صاعد ↑":htfTrend(htf4)<0?"هابط ↓":"غير محسوم"}، توافق المدارس ${a.dec==="sell"?a.bear:a.bull}/8.`;
@@ -884,23 +908,25 @@ function refreshAnalysis(force){
 function dailyGuard(){
   const pl=dailyPL(S.closedTrades,Date.now());
   const limitR=S.settings.dailyLossPct/Math.max(S.settings.riskPct,0.01);
-  const blocked=pl.R<=-limitR;
-  return{pl,limitR,blocked};
+  const consec=consecLossesToday(S.closedTrades,Date.now());
+  const breaker=consec>=2; /* Carret/Selden: two consecutive losses = stop for the day */
+  const blocked=pl.R<=-limitR||breaker;
+  return{pl,limitR,blocked,consec,breaker,reason:breaker?`خسارتين متتاليتين (قاطع Carret/Selden)`:pl.R<=-limitR?`حد خسارة اليوم ${limitR.toFixed(1)}R`:""};
 }
 function maybeOpenTrade(a){
   const sig=scalpSignal(allCandles,htf1,htf4,tf);lastScalp=sig;
   if(!sig.ok||openTradeFor(sym))return;
   if(!marketStatusFor(sym).open)return; /* no paper entries while that market is closed */
   const g=dailyGuard();
-  if(g.blocked){logAct("حارس المخاطرة: حد الخسارة اليومي اتضرب — مفيش صفقات جديدة النهاردة");renderRisk();return}
-  const t={sym,side:sig.side,entry:sig.entry,stop:sig.stop,tp:sig.target,openedAt:Date.now(),tf,rr:sig.rr,timeStop:sig.timeStop,tags:sig.near.tags,pattern:sig.ch.name||sig.cp.name};
+  if(g.blocked){logAct("حارس المخاطرة: "+g.reason+" — مفيش صفقات جديدة النهاردة");renderRisk();return}
+  const t={sym,side:sig.side,entry:sig.entry,stop:sig.stop,tp:sig.target,openedAt:Date.now(),tf,rr:sig.rr,timeStop:sig.timeStop,tags:sig.near.tags,pattern:sig.ch.name||sig.cp.name,volRatio:sig.volRatio,volOk:sig.volOk,pivot:sig.pivot};
   S.openTrades.push(t);save();
-  logAct(`سكالب ورقي ${sig.side>0?"شراء":"بيع"} ${symLabel(sym)} @ ${fmtPx(sig.entry)} | وقف ${fmtPx(sig.stop)} | هدف ${fmtPx(sig.target)} (${sig.rr}R) | ${t.pattern} | ${sig.near.tags.join(" + ")}`);
+  logAct(`سكالب ورقي ${sig.side>0?"شراء":"بيع"} ${symLabel(sym)} @ ${fmtPx(sig.entry)} | وقف ${fmtPx(sig.stop)} | هدف ${fmtPx(sig.target)} (${sig.rr}R) | ${t.pattern} | ${sig.near.tags.join(" + ")} | حجم وايكوف ${sig.volRatio!=null?sig.volRatio+"×"+(sig.volOk?" ✓":""):"—"}${sig.pivot?" | محوري ليفيرمور ✓":""}`);
   renderTradeBanner();renderRisk();
 }
 function closeTrade(t,exit,R,result,reason,at){
   S.openTrades=S.openTrades.filter(x=>x!==t);
-  S.closedTrades.unshift({sym:t.sym,side:t.side,entry:t.entry,stop:t.stop,tp:t.tp,exit,R:Math.round(R*100)/100,result,reason,openedAt:t.openedAt,closedAt:at||Date.now()});
+  S.closedTrades.unshift({sym:t.sym,side:t.side,entry:t.entry,stop:t.stop,tp:t.tp,exit,R:Math.round(R*100)/100,result,reason,openedAt:t.openedAt,closedAt:at||Date.now(),volRatio:t.volRatio??null,volOk:!!t.volOk,pivot:!!t.pivot});
   S.closedTrades=S.closedTrades.slice(0,100);save();
   logAct(`${result==="win"?"✅":"❌"} قفل ورقي ${symLabel(t.sym)} ${reason} @ ${fmtPx(exit)} (${fmtR(R)})`);
   renderHistory();renderTradeBanner();renderRisk();renderStats();
@@ -1006,7 +1032,7 @@ function renderRisk(){
   if(t){const ps=positionSize(st.account,st.riskPct,t.entry,t.stop);html+=`<br>حجم الصفقة المفتوحة: <b class="num">${ps.units.toFixed(4)}</b> وحدة · قيمة اسمية <b class="num">$${ps.notional.toFixed(2)}</b>`}
   else if(analysis){const entry=analysis.px;const stop=entry-1.5*(analysis.atr||entry*0.002);const ps=positionSize(st.account,st.riskPct,entry,stop);html+=`<br>لو دخلت شراء دلوقتي @ ${fmtPx(entry)} بوقف ${fmtPx(stop)}: الحجم <b class="num">${ps.units.toFixed(4)}</b> وحدة · قيمة اسمية <b class="num">$${ps.notional.toFixed(2)}</b>`}
   $("riskOut").innerHTML=html;
-  $("guardBox").innerHTML=g.blocked?`<div class="banner block">🛑 حارس المخاطرة شغال: خسارة النهاردة وصلت الحد (${fmtR(g.pl.R)} من ${g.limitR.toFixed(1)}R). مفيش صفقات ورقية جديدة لحد بكره بتوقيت دبي.</div>`:"";
+  $("guardBox").innerHTML=g.blocked?`<div class="banner block">🛑 حارس المخاطرة شغال: ${g.reason} (${fmtR(g.pl.R)} من ${g.limitR.toFixed(1)}R). مفيش صفقات ورقية جديدة لحد بكره بتوقيت دبي.</div>`:"";
 }
 ["accIn","riskIn","dlIn"].forEach(id=>$(id).addEventListener("change",()=>{
   S.settings.account=Math.max(1,+$("accIn").value||1000);S.settings.riskPct=Math.max(0.1,+$("riskIn").value||1);S.settings.dailyLossPct=Math.max(0.5,+$("dlIn").value||3);save();renderRisk();
@@ -1043,7 +1069,7 @@ function send(){
 $("sendBtn").onclick=send;$("msg").addEventListener("keydown",e=>{if(e.key==="Enter")send()});
 /* ============ learning files ============ */
 function renderLearned(){
-  $("learned").innerHTML=S.learned.length?S.learned.slice(0,6).map(l=>`<div>📄 <b>${l.name.replace(/</g,"&lt;")}</b> — ${l.words} كلمة، ${l.points.length} نقطة (<span class="num">${fmtDT(l.ts)}</span> دبي)${l.keywords&&l.keywords.length?`<br><small>كلمات تداول: ${l.keywords.join(" · ")}</small>`:""}${l.mentions&&l.mentions.length?`<br><small>${l.mentions.join(" · ")}</small>`:""}<details><summary>النقاط المستخرجة</summary>${l.points.map(p=>`<div>• ${p.replace(/</g,"&lt;")}</div>`).join("")||"<div>مفيش نقاط فيها أرقام وكلمات تداول.</div>"}</details></div>`).join(""):"<small>لسه ما علّمتوش ملفات.</small>";
+  $("learned").innerHTML=S.learned.length?`<div><b>المكتبة: ${S.learned.length} مصدر</b> (5 ملفات خالد + 5 كتب كلاسيكية)</div>`+S.learned.slice(0,20).map(l=>`<div>📄 <b>${l.name.replace(/</g,"&lt;")}</b> — ${l.words} كلمة، ${l.points.length} نقطة (<span class="num">${fmtDT(l.ts)}</span> دبي)${l.keywords&&l.keywords.length?`<br><small>كلمات تداول: ${l.keywords.join(" · ")}</small>`:""}${l.mentions&&l.mentions.length?`<br><small>${l.mentions.join(" · ")}</small>`:""}<details><summary>النقاط المستخرجة</summary>${l.points.map(p=>`<div>• ${p.replace(/</g,"&lt;")}</div>`).join("")||"<div>مفيش نقاط فيها أرقام وكلمات تداول.</div>"}</details></div>`).join(""):"<small>لسه ما علّمتوش ملفات.</small>";
 }
 $("lf").addEventListener("change",async e=>{
   const f=e.target.files[0];e.target.value="";if(!f)return;
@@ -1223,7 +1249,12 @@ window.addEventListener("resize",draw);
     {name:"simple_trading_book_khaled.pdf — SIMPLE TRADING",words:0,keywords:["engulfing","hammer","double top","double bottom","neckline","ابتلاع","مطرقة","قمة مزدوجة","قاع مزدوج"],mentions:["ابتلاع صاعد/هابط","مطرقة/نجمة ساقطة","نجمة صباح/مساء","قمة/قاع مزدوج وثلاثي","رأس وكتفان","مثلثات"],points:["الدخول في النماذج الرسومية عند كسر خط الرقبة، والوقف خلف القمة/القاع، والهدف = ارتفاع النموذج مسقطًا.","الابتلاع الصاعد: شمعة خضراء تبتلع جسم الحمراء قبلها بالكامل.","المطرقة: جسم صغير فوق وظل سفلي ≥ ضعف الجسم بعد هبوط.","النجمة الساقطة عكس المطرقة بعد صعود.","قواعد القواعد السعرية طويلة الأجل (CAN SLIM) مدروسة وغير معتمدة للسكالبينج."],ts:Date.now()},
     {name:"gann_master_commodities_course_khaled.pdf — كورس جان",words:0,keywords:["gann","جان","1x1","45 degree","resistance levels"],mentions:["1×1","2×1","4×1","8×1","50%","أثمان"],points:["زاوية 1×1 (45°) الأهم: السعر فوقها قوي، والشراء عند ارتكازه عليها بوقف تحتها مباشرة.","كسر أي زاوية يعني النزول للزاوية التالية تحتها.","مدى الحركة يتقسم أثمان وأثلاث، ونقطة المنتصف 50% هي الأهم.","مؤشر خط الترند يتبع التأرجحات، والوقف 1–3 وحدات خلف القمة/القاع.","امشِ مع الترند أبدًا لا تعانده."],ts:Date.now()},
     {name:"choch_khaled.pdf — CHOCH تغيير شكل الهيكل",words:0,keywords:["choch","bos","هيكل"],mentions:["BOS","CHOCH"],points:["في الاتجاه الصاعد الاستمرار يعني كسر قمم (BOS)، وتغيّر الشكل يعني كسر قاع.","إذا كسر آخر قاع في الاتجاه الصاعد نقول تغيّر شكل الهيكل من صاعد إلى هابط CHOCH.","في الاتجاه الهابط الاستمرار يعني كسر قيعان (BOS)، وإذا كسر آخر قمة تغيّر الشكل إلى صاعد CHOCH.","CHOCH عكس الاتجاه على فريم الدخول يلغي إعداد السكالب أو يخرج من الصفقة فورًا."],ts:Date.now()},
-    {name:"murrey_math_charts_khaled.pdf — موري ماث",words:0,keywords:["murrey","موري","octave","أوكتاف"],mentions:["0/8","2/8","4/8","6/8","8/8","+1/8","+2/8"],points:["السعر يتحرك داخل إطار 8 أوكتافات من 0/8 إلى 8/8.","0/8 دعم نهائي و8/8 مقاومة نهائية (السقف).","2/8 و6/8 خطا محور وانعكاس قويان.","4/8 دعم/مقاومة رئيسي — فوقه ميل صاعد وتحته هابط.","خطوط التجاوز +1/8 و+2/8 فوق 8/8 نادرًا ما يبقى السعر خارجها."],ts:Date.now()}
+    {name:"murrey_math_charts_khaled.pdf — موري ماث",words:0,keywords:["murrey","موري","octave","أوكتاف"],mentions:["0/8","2/8","4/8","6/8","8/8","+1/8","+2/8"],points:["السعر يتحرك داخل إطار 8 أوكتافات من 0/8 إلى 8/8.","0/8 دعم نهائي و8/8 مقاومة نهائية (السقف).","2/8 و6/8 خطا محور وانعكاس قويان.","4/8 دعم/مقاومة رئيسي — فوقه ميل صاعد وتحته هابط.","خطوط التجاوز +1/8 و+2/8 فوق 8/8 نادرًا ما يبقى السعر خارجها."],ts:Date.now()},
+    {name:"reminiscences_stock_operator_lefevre_1923.pdf — ليفيرمور 1923",words:0,keywords:["livermore","pivotal","least resistance","ليفيرمور","محوري"],mentions:["خط المقاومة الأقل","النقطة المحورية","التدرج مع الرابح"],points:["لا دخول إلا بعد ما خط المقاومة الأقل يعرّف نفسه — اتجاه 4س و1س متفقين وكسر BOS يعرّفه.","الشراء عند اختراق النقطة المحورية، مش محاولة اصطياد قاع رخيص.","التدرج مع الرابح فقط — ممنوع متوسط الخاسر أبدًا.","الجلوس على الصفقة: الخروج بقاعدة مكتوبة بس (هدف/وقف/CHOCH/زمن)، مش خوفًا.","الانتظار جزء من الاستراتيجية — مفيش صفقة بلا إعداد مكتمل."],ts:Date.now()},
+    {name:"studies_tape_reading_wyckoff_1910.pdf — وايكوف 1910",words:0,keywords:["wyckoff","tape reading","volume","وايكوف","حجم"],mentions:["حجم ≥1.5× متوسط 20","تجميع ← رفع ← تصريف"],points:["الاتجاه الفوري من الشريط (السعر والحجم) لا من الأخبار.","السعر ميزان: حجم الكسر ≥1.5× متوسط 20 شمعة يعني الوزن مال — كسر بحجم ضعيف مش كسر.","العملية الكاملة: تجميع ثم رفع ثم تصريف — الدخول في مرحلة الرفع النشطة بس.","الحجم يُقاس نسبيًا بمتوسط السوق نفسه، مفيش رقم مطلق.","معرفة متى تخرج نصف العمل."],ts:Date.now()},
+    {name:"stock_market_barometer_hamilton_1922.pdf — هاملتون/داو 1922",words:0,keywords:["dow","hamilton","primary trend","داو","اتجاه رئيسي"],mentions:["حركات ثلاث","رد فعل ثانوي"],points:["ثلاث حركات متزامنة: رئيسية (4س عندنا) وثانوية (تراجع 1س/15د) وصغيرة (ضوضاء 5د).","رد الفعل الثانوي فرصة دخول مع الرئيسية، مش انعكاس — ما لم يكسر آخر قاع رئيسي.","الاتجاه يستمر حتى إشارة انعكاس مؤكدة بكسر بنية رئيسية.","التماسك الضيق الطويل تجميع أو تصريف — كسره يحرر الحركة التالية.","EMA وحده لا يدخل صفقة — لازم بنية قمم/قيعان + مستوى."],ts:Date.now()},
+    {name:"psychology_stock_market_selden_1912.pdf — سيلدن 1912",words:0,keywords:["psychology","selden","نفسية","انضباط"],mentions:["قاطع خسارتين","لا تداول انتقامي"],points:["الجمهور متفائل عند القمم ومتشائم عند القيعان — ممنوع مطاردة الامتداد، الدخول بعد تراجع.","لا تبرير فكري لمركز خاسر: كسر الوقف أو CHOCH عكسي = خروج فوري.","بعد خسارتين متتاليتين يتوقف تداول اليوم.","لا زيادة حجم بعد خسارة — الحجم ثابت 1% مخاطرة.","كل صفقة تُسجل بأرقامها قبل النتيجة."],ts:Date.now()},
+    {name:"art_of_speculation_carret_1927.pdf — كاريت 1927",words:0,keywords:["carret","capital","risk","كاريت","رأس مال"],mentions:["مخاطرة 1%","سقف يومي 3R","توقع خطأ 20–25%"],points:["رأس مال محفوظ أولًا: مخاطرة 1% كحد أقصى للصفقة.","توقع الخطأ في 20–25% من الأحكام — النظام يتحمل سلسلة خسائر حتمية.","لا تركيز: صفقة واحدة لكل رمز، ومخاطرة يومية قصوى 3R ثم توقف.","بعد خسارتين متتاليتين يتوقف تداول اليوم.","التأرجحات الكبرى قبل الصغرى: ترتيب الفريمات 4س ← 1س ← 5د/15د إلزامي."],ts:Date.now()}
   ];
   let changed=false;
   lib.forEach(l=>{if(!S.learned.some(x=>x.name===l.name)){S.learned.unshift(l);changed=true}});
@@ -1237,7 +1268,7 @@ setInterval(()=>{S.lastVisit=Date.now();save()},30000);
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){S.lastVisit=Date.now();save()}else{(async()=>{await catchUp();if(Date.now()-lastUpdateTs>10000)start()})()}});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 /* ============ self-test (open with #selftest) ============ */
-window.TA={ema,rsi14,atr14,donchian,analyzeCandles,backtestEMA,backtestScalp,settleTrade,tradeR,positionSize,dailyPL,extractPoints,extractLearnings,parseStooqCSV,parseYahooChart,yahooParams,aggregateCandles,stooqIntervalFor,forexMarketStatus,marketStatusFor,symKind,usMarketStatus,nextHourlyStudy,nextDailyReport,fmtT,fmtDT,statsOf,swingLeg,fibLevels,murreyLines,gannAngles,candlePattern,chartPattern,htfTrend,confluence,scalpSignal,structureBreaks,getState:()=>S,getCandles:()=>allCandles,getAnalysis:()=>analysis,getScalp:()=>lastScalp,getHTF:()=>({htf1,htf4}),getDispPx:()=>dispPx,getLastPx:()=>lastPx};
+window.TA={ema,rsi14,atr14,donchian,analyzeCandles,backtestEMA,backtestScalp,settleTrade,tradeR,positionSize,dailyPL,extractPoints,extractLearnings,parseStooqCSV,parseYahooChart,yahooParams,aggregateCandles,stooqIntervalFor,forexMarketStatus,marketStatusFor,symKind,usMarketStatus,nextHourlyStudy,nextDailyReport,fmtT,fmtDT,statsOf,swingLeg,fibLevels,murreyLines,gannAngles,candlePattern,chartPattern,htfTrend,confluence,scalpSignal,structureBreaks,volumeRatio,consecLossesToday,dailyGuard,getState:()=>S,getCandles:()=>allCandles,getAnalysis:()=>analysis,getScalp:()=>lastScalp,getHTF:()=>({htf1,htf4}),getDispPx:()=>dispPx,getLastPx:()=>lastPx};
 if(location.hash==="#selftest"){
   const out=[];const ok=(n,c)=>out.push((c?"PASS ":"FAIL ")+n);
   const e=ema([1,2,3,4,5],3);ok("ema last ~4.06",Math.abs(e[4]-4.0625)<0.01);
@@ -1314,6 +1345,17 @@ if(location.hash==="#selftest"){
   ok("extractLearnings keywords+mentions",L.words>10&&L.keywords.length>=3&&L.mentions.some(m=>m.includes("EMA"))&&L.points.length>=1);
   ok("13 symbols incl forex+stocks",SYMS.length===13&&SYMS.some(s=>s[0]==="EURUSD")&&SYMS.some(s=>s[0]==="NVDA"));
   const pl=dailyPL([{closedAt:Date.now(),R:-1,result:"loss"}],Date.now());ok("dailyPL counts today",pl.R===-1&&pl.n===1);
+  /* books layer: Wyckoff volume + Carret/Selden breaker + volume in parsers */
+  const vc=Array.from({length:30},(_,i)=>({t:i*300,o:100,h:101,l:99,c:100,v:i===28?300:100}));
+  ok("volumeRatio Wyckoff 3x on closed candle",volumeRatio(vc)===3);
+  ok("volumeRatio null without volume data",volumeRatio(vc.map(c=>({...c,v:0})))===null);
+  ok("parseStooqCSV keeps volume",pc[1].v===120);
+  ok("aggregate sums volume",agg[0].v===310);
+  ok("parseYahooChart keeps volume",(()=>{const y2=parseYahooChart({chart:{result:[{timestamp:[1000,1300],indicators:{quote:[{open:[1,1],high:[1,1],low:[1,1],close:[1,1],volume:[500,700]}]}}]}});return y2.length===2&&y2[1].v===700})());
+  const _now=Date.now();
+  ok("consecLossesToday counts 2 then stops at win",consecLossesToday([{closedAt:_now,R:-1,result:"loss"},{closedAt:_now-1000,R:-1,result:"loss"},{closedAt:_now-2000,R:2,result:"win"}],_now)===2);
+  ok("consecLossesToday win resets",consecLossesToday([{closedAt:_now,R:2,result:"win"},{closedAt:_now-1000,R:-1,result:"loss"}],_now)===0);
+  ok("library seeds = 10 sources",S.learned.length>=10&&S.learned.some(l=>l.name.includes("wyckoff"))&&S.learned.some(l=>l.name.includes("carret")));
   ok("nextHourlyStudy is top of hour Dubai",fmtT(nextHourlyStudy(new Date()).getTime()).endsWith(":00"));
   setTimeout(()=>{
     ok("candles loaded real",allCandles.length>=100);
