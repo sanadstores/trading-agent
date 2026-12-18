@@ -38,10 +38,25 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e8e
 .cbtn{background:#f5b301;color:#111;border:none;border-radius:12px;min-width:46px;height:46px;font-size:18px;font-weight:800;cursor:pointer;padding:0 12px}
 .cbtn.ghost{background:#1d2742;color:#e8ecf3;border:1px solid #2b3857}
 #fileIn{display:none}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:rgba(9,13,22,.92);border-top:1px solid #1e2740;z-index:5}
+#bar button{flex:1;background:#141d33;color:#cdd6e8;border:1px solid #263250;border-radius:10px;padding:8px 2px;font-size:12.5px;font-weight:800;cursor:pointer}
+#bar button.on{background:#f5b301;color:#111;border-color:#f5b301}
+#panel{position:fixed;left:0;right:0;bottom:52px;max-height:46dvh;overflow-y:auto;background:rgba(10,15,26,.97);border-top:1px solid #263250;z-index:6;display:none;padding:10px 12px;font-size:13.5px;line-height:1.8}
+#panel.open{display:block}
+#panel h4{font-size:14px;color:#f5b301;margin:4px 0 6px}
+#panel .row{border-bottom:1px solid #182036;padding:5px 0}
+#panel .dim{color:#8b96b0}
 </style>
 </head>
 <body>
 <canvas id="chart" aria-label="شارت التداول الحي"></canvas>
+<div id="panel" aria-hidden="true"></div>
+<div id="bar">
+  <button data-p="decisions">قراراتي</button>
+  <button data-p="trades">صفقاتي</button>
+  <button data-p="learn">تعلّمي</button>
+  <button data-p="summary">ملخص اليوم</button>
+</div>
 <div id="chat" aria-hidden="true">
   <div id="chatHead"><div><b>إيجنت التداول</b><small id="chatSub">بيتابع السوق دلوقتي</small></div><button id="closeChat" title="رجوع للشارت">✕</button></div>
   <div id="quickBar">
@@ -68,7 +83,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#e8e
 if(window.CanvasRenderingContext2D&&!CanvasRenderingContext2D.prototype.roundRect){CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h,r){r=Math.min(r,w/2,h/2);this.moveTo(x+r,y);this.arcTo(x+w,y,x+w,y+h,r);this.arcTo(x+w,y+h,x,y+h,r);this.arcTo(x,y+h,x,y,r);this.arcTo(x,y,x+w,y,r);this.closePath();return this}}
 
 /* ================= ta-v15: chart-only agent ================= */
-const BUILD="ta-v19"; /* ta-v19: 19-Book Active Engine (confidence 0-100, Mackay/Le Bon crowd filter, Wyckoff Spring/Upthrust + Effort-vs-Result, Clason drawdown shield, closed-bar 1m triggers, net-of-fee 1m backtest, 24/7 lab bridge, quick chat chips) merged onto the ta-v17 phone-performance base (cached market status/indicators, dirty-only capped redraws, batched canvas, deduped+merged small-range fetches). Securing evidence unchanged: breakeven at +1R only; partial/trailing OFF by default. Gate 80% at >=2:1 NOT passed — paper only. */
+const BUILD="ta-v20"; /* ta-v20: Agent Brain on Khaled's phone (2026-12-19). One mind applying its whole 19-source library to every live 1m chart: supply/demand zones + Fibonacci 38.2/50/61.8 + Gann 1x1/2x1/1x2 + trendlines + swing extremes drawn together; entry only at reversal zones where >=2 schools meet, with the 15m/1h trend; tight stop behind the zone, fast 1-1.5R target, breakeven at +0.5R, 10-bar time stop, 5-min post-loss ban, -5R daily breaker. Self-learning in-app: per-symbol cause counters, rule promotion to hard gates at the 2nd repeat, 24h symbol ban at the 3rd, tool-combination weights learned from results. Real-account gate = beat Khaled's manual record (>=70% wins on >=50 trades, net positive) — paper only until then. Built on ta-v19: /* ta-v19: 19-Book Active Engine (confidence 0-100, Mackay/Le Bon crowd filter, Wyckoff Spring/Upthrust + Effort-vs-Result, Clason drawdown shield, closed-bar 1m triggers, net-of-fee 1m backtest, 24/7 lab bridge, quick chat chips) merged onto the ta-v17 phone-performance base (cached market status/indicators, dirty-only capped redraws, batched canvas, deduped+merged small-range fetches). Securing evidence unchanged: breakeven at +1R only; partial/trailing OFF by default. Gate 80% at >=2:1 NOT passed — paper only. */
 const UNIVERSE=[
  {id:"XAUUSD",label:"XAUUSD",kind:"gold",yahoo:"GC=F",stooq:"xauusd",cost:0.0004},
  {id:"EURUSD",label:"EURUSD",kind:"fx",yahoo:"EURUSD=X",stooq:"eurusd",cost:0.0002},
@@ -322,6 +337,230 @@ function confluence(cs,opts){
   }
   return{clusters:clusters.map(c=>({v:c.v,n:c.n,schools:[...c.schools],tags:c.tags})),atr,fib,mur,gan};
 }
+
+/* ================= ta-v20: agent brain — zones engine + self-learning =================
+   One mind, whole library on every chart (Khaled 2026-12-19 02:39): the agent
+   draws supply/demand zones, Fibonacci, Gann angles, trendlines and swing
+   extremes TOGETHER; a reversal zone = tools from >=2 different schools
+   meeting at one price area. Entry at the zone, with the trend. The learning
+   loop tracks which tool COMBINATIONS win and raises their weight. */
+function sdZones(cs){
+  /* supply/demand: tight base (<=4 bars, range <=0.6xATR15) then impulse >=2xATR15 away */
+  if(!cs||cs.length<40)return[];
+  const zones=[];const N=cs.length;
+  for(let i=6;i<N-3;i++){
+    const atr=atr14(cs.slice(0,i+1))||atr14(cs);if(!atr)continue; /* ATR at base time, not inflated by the impulse itself */
+    const base=cs.slice(i-3,i+1);
+    const bHi=Math.max(...base.map(c=>c.h)),bLo=Math.min(...base.map(c=>c.l));
+    if(bHi-bLo>0.9*atr)continue; /* tight base vs local ATR */
+    const imp=cs.slice(i+1,i+5);
+    const impHi=Math.max(...imp.map(c=>c.h)),impLo=Math.min(...imp.map(c=>c.l));
+    if(impHi-bHi>=2*atr)zones.push({kind:"طلب",lo:bLo,hi:bHi,i,imp:Math.round((impHi-bHi)/atr*10)/10});
+    else if(bLo-impLo>=2*atr)zones.push({kind:"عرض",lo:bLo,hi:bHi,i,imp:Math.round((bLo-impLo)/atr*10)/10});
+  }
+  /* keep freshest 3 per kind, untested preferred (price has not returned through zone) */
+  const px=cs[N-1].c;const out=[];
+  for(const kind of["طلب","عرض"]){
+    const zs=zones.filter(z=>z.kind===kind).slice(-6).map(z=>{
+      const after=cs.slice(z.i+1);
+      const tested=after.some(c=>kind==="طلب"?c.l<z.lo:c.h>z.hi);
+      return{...z,tested,dist:Math.abs(px-(z.lo+z.hi)/2)};
+    }).sort((a,b)=>(a.tested-b.tested)||(a.dist-b.dist)).slice(0,3);
+    out.push(...zs);
+  }
+  return out;
+}
+function trendLines(cs){
+  /* trendlines from last two swing lows (support) / swing highs (resistance), value at now */
+  if(!cs||cs.length<30)return[];
+  const sw=swingPoints(cs,3);const i=cs.length-1;const out=[];
+  const mk=(pts,kind)=>{if(pts.length<2)return;const a=pts[pts.length-2],b=pts[pts.length-1];if(b.i<=a.i)return;
+    const slope=(b.v-a.v)/(b.i-a.i);out.push({kind,a,b,slope,vNow:b.v+slope*(i-b.i)});};
+  mk(sw.lows,"ترند صاعد");mk(sw.highs,"ترند هابط");
+  return out;
+}
+function reversalZones(cs15){
+  /* cluster every school's tools on 15m; zone = >=2 schools within 0.3xATR15 */
+  if(!cs15||cs15.length<60)return{zones:[],atr:0,sd:[],tls:[]};
+  const atr=atr14(cs15);if(!atr)return{zones:[],atr:0,sd:[],tls:[]};
+  const tools=[];
+  const sd=sdZones(cs15);
+  sd.forEach(z=>tools.push({v:(z.lo+z.hi)/2,lo:z.lo,hi:z.hi,school:"عرض/طلب",tag:z.kind+" "+fmtPx(z.lo)+"–"+fmtPx(z.hi)}));
+  const fib=fibLevels(cs15);
+  if(fib)fib.retr.filter(l=>[38.2,50,61.8].includes(l.pct)).forEach(l=>tools.push({v:l.v,school:"فيبوناتشي",tag:"فيب "+l.pct+"%"}));
+  const gan=gannAngles(cs15);
+  if(gan){const dirUp=gan.leg.dir>0;
+    tools.push({v:dirUp?gan.angles.up11:gan.angles.dn11,school:"جان",tag:"جان 1×1"});
+    tools.push({v:dirUp?gan.angles.up21:gan.angles.dn21,school:"جان",tag:"جان 2×1"});
+    tools.push({v:dirUp?gan.angles.up12:gan.angles.dn12,school:"جان",tag:"جان 1×2"});}
+  const tls=trendLines(cs15);
+  tls.forEach(t=>tools.push({v:t.vNow,school:"ترند",tag:t.kind}));
+  const sw=swingPoints(cs15,3);
+  if(sw.highs.length)tools.push({v:sw.highs[sw.highs.length-1].v,school:"قمة/قاع",tag:"أعلى قمة"});
+  if(sw.lows.length)tools.push({v:sw.lows[sw.lows.length-1].v,school:"قمة/قاع",tag:"أدنى قاع"});
+  const mur=murreyLines(cs15);
+  if(mur)mur.lines.filter(l=>[2,4,6].includes(l.k)).forEach(l=>tools.push({v:l.v,school:"موري",tag:"موري "+l.k+"/8"}));
+  tools.sort((a,b)=>a.v-b.v);
+  const tol=0.3*atr;const clusters=[];
+  for(const t of tools){
+    const cl=clusters[clusters.length-1];
+    if(cl&&t.v-cl.hi<=tol){cl.hi=Math.max(cl.hi,t.hi!=null?t.hi:t.v);cl.lo=Math.min(cl.lo,t.lo!=null?t.lo:t.v);cl.tools.push(t);cl.schools.add(t.school);}
+    else clusters.push({lo:t.lo!=null?t.lo:t.v,hi:t.hi!=null?t.hi:t.v,tools:[t],schools:new Set([t.school])});
+  }
+  const zones=clusters.filter(c=>c.schools.size>=2).map(c=>({
+    lo:c.lo,hi:c.hi,mid:(c.lo+c.hi)/2,schools:[...c.schools],
+    tags:c.tools.map(t=>t.tag),score:c.schools.size,
+    combo:[...c.schools].sort().join("+")
+  })).sort((a,b)=>b.score-a.score);
+  return{zones,atr,sd,tls,fib,gan};
+}
+function rejection1m(cs1,side){
+  /* closed-bar trigger: rejection wick or engulfing in trend direction */
+  if(!cs1||cs1.length<4)return{dir:0,name:""};
+  const c=cs1[cs1.length-2],p=cs1[cs1.length-3];
+  const rng=(c.h-c.l)||1e-12,body=Math.abs(c.c-c.o);
+  const upW=c.h-Math.max(c.o,c.c),dnW=Math.min(c.o,c.c)-c.l;
+  if(side>0){
+    if(dnW>=0.55*rng&&c.c>c.o)return{dir:1,name:"رفض صاعد (ذيل شرائي)"};
+    if(c.c>c.o&&p.c<p.o&&c.c>=p.o&&c.o<=p.c)return{dir:1,name:"ابتلاع صاعد"};
+    if(body>=0.6*rng&&c.c>c.o&&c.c>p.h)return{dir:1,name:"اندفاع صاعد"};
+  }else{
+    if(upW>=0.55*rng&&c.c<c.o)return{dir:-1,name:"رفض هابط (ذيل بيعي)"};
+    if(c.c<c.o&&p.c>p.o&&c.c<=p.o&&c.o>=p.c)return{dir:-1,name:"ابتلاع هابط"};
+    if(body>=0.6*rng&&c.c<c.o&&c.c<p.l)return{dir:-1,name:"اندفاع هابط"};
+  }
+  return{dir:0,name:""};
+}
+function zoneSignal1m(cs1,cs15,htf1,htf4,u,opts){
+  opts=opts||{};
+  if(!cs1||cs1.length<60||!cs15||cs15.length<60)return{ok:false,reason:"بيانات"};
+  const t15=htfTrend(cs15),t1=opts.t1!=null?opts.t1:htfTrend(htf1);
+  const trend=(t15!==0&&t1===t15)?t15:0; /* Khaled: trend = 15m + 1h agreement */
+  if(!trend)return{ok:false,reason:"اتجاه",t15,t1};
+  const side=trend;
+  const sb1=opts.sb||structureBreaks(cs1);
+  if(sb1&&sb1.latest&&sb1.latest.type==="CHOCH"&&sb1.latest.dir!==side&&(cs1.length-1-sb1.latest.i)<=15)
+    return{ok:false,reason:"CHOCH",trend};
+  const rz=opts.rz||reversalZones(cs15);const atr15=rz.atr;if(!atr15)return{ok:false,reason:"بيانات"};
+  const px=cs1[cs1.length-1].c;
+  /* nearest reversal zone on the correct side: demand-side zone for longs */
+  const recent5=cs1.slice(-6,-1);
+  const touched=z=>recent5.some(c=>c.l<=z.hi&&c.h>=z.lo);
+  const near=rz.zones.filter(z=>side>0?(px-z.hi>=-0.3*atr15&&(px-z.lo<=0.8*atr15||touched(z))):(z.lo-px>=-0.3*atr15&&(z.hi-px<=0.8*atr15||touched(z))))
+    .sort((a,b)=>Math.abs(px-a.mid)-Math.abs(px-b.mid))[0];
+  if(!near)return{ok:false,reason:"منطقة",trend,rz};
+  let trig=rejection1m(cs1,side);
+  if(!trig.dir&&sb1&&sb1.latest&&sb1.latest.type==="BOS"&&sb1.latest.dir===side&&(cs1.length-1-sb1.latest.i)<=3)
+    trig={dir:side,name:"BOS 1m بعد لمس المنطقة"};
+  if(!trig.dir)return{ok:false,reason:"زناد",trend,rz,near};
+  const entry=px;
+  const buf=0.08*atr15;
+  const stop=side>0?near.lo-buf:near.hi+buf; /* tight, just behind the zone */
+  const risk=Math.abs(entry-stop);
+  if(risk<0.12*atr15||risk>1.2*atr15)return{ok:false,reason:"وقف",trend,rz,near,risk,atr15};
+  const costR=u?Math.abs(entry)*(u.cost||0.0004)/risk:0;
+  if(costR>0.5)return{ok:false,reason:"كلفة",trend,rz,near,costR};
+  const targetR=clamp(opts.targetR||1.25,1,1.5);
+  const target=entry+side*targetR*risk;
+  const volRatio=volumeRatio(cs15);const volOk=volRatio!=null&&volRatio>=1.5;
+  const comboW=comboWeight(near.combo);
+  return{ok:true,kind:"zone",side,entry,stop,target,rr:targetR,trend,t15,t1,near,rz,atr15,sb:sb1,
+    timeStop:(opts.trigTf===5?4:10),secureBEAt:0.5,volRatio,volOk,pattern:trig.name,combo:near.combo,comboW,
+    tags:near.tags,zoneScore:near.score,tf:1,costR:Math.round(costR*100)/100};
+}
+/* ---- ta-v20 self-learning: cause counters, promoted gates, bans, combo weights ---- */
+function learn20Init(store){const st=store||S;if(!st.learn20)st.learn20={counts:{},promoted:{},bans:{},lastLossAt:{},combos:{},log:[],manualOff:{}};return st.learn20}
+function causeKeyOf(t){
+  const rev=classifyLoss2(t);const c=rev.cause||"";
+  if(/فجوة/.test(c))return"GAP";
+  if(/تأمين/.test(c))return"SECURE";
+  if(/كلفة/.test(c))return"COST";
+  if(/اتجاه/.test(c))return"TREND";
+  if(/وهمي|كسر/.test(c))return"FAKE";
+  if(/وقف واسع/.test(c))return"WIDE";
+  if(/امتداد|توقيت/.test(c))return"LATE";
+  if(t.reason==="زمن")return"TIME";
+  return"WEAK";
+}
+const CAUSE_GATE={
+  COST:{rule:"كلفة ≤0.15R صلبة",test:(u,sig)=>costRFor(u,sig)<=0.15},
+  FAKE:{rule:"منطقة ≥3 مدارس فقط",test:(u,sig)=>sig.kind!=="zone"||(sig.zoneScore||0)>=3},
+  WEAK:{rule:"حجم مؤكد أو إعادة اختبار",test:(u,sig)=>!!(sig.volOk||sig.retest)},
+  TREND:{rule:"اتفاق 15m+1h+4h",test:(u,sig)=>sig.t4==null||sig.trend===sig.t4},
+  WIDE:{rule:"مخاطرة ≤0.8×ATR15m",test:(u,sig)=>!sig.atr15||Math.abs(sig.entry-sig.stop)<=0.8*sig.atr15},
+  LATE:{rule:"امتداد ≤1.5×ATR15m من EMA20",test:(u,sig)=>sig.extAtr==null||Math.abs(sig.extAtr)<=1.5},
+  TIME:{rule:"منطقة ≥3 مدارس (زخم أسرع)",test:(u,sig)=>sig.kind!=="zone"||(sig.zoneScore||0)>=3},
+  SECURE:{rule:"تأمين تعادل عند +0.5R إلزامي",test:()=>true},
+  GAP:{rule:"لا دخول قبل إغلاق السوق بـ30 دقيقة",test:()=>true}
+};
+function comboWeight(combo,store){
+  const L=learn20Init(store);const c=L.combos[combo];if(!c||c.n<5)return 1;
+  const pf=c.gL?c.gW/c.gL:(c.gW?2:1);
+  if(c.n>=10&&pf<0.5&&c.netR<=-3)return 0; /* frozen loser combo */
+  return clamp(Math.round((0.7+pf*0.3)*100)/100,0.5,1.6);
+}
+function learn20OnClose(t,store){
+  const st=store||S;const L=learn20Init(st);const now=t.closedAt||Date.now();
+  const combo=t.combo||"تقاطع كلاسيكي";
+  const cb=L.combos[combo]||(L.combos[combo]={n:0,w:0,l:0,gW:0,gL:0,netR:0});
+  cb.n++;if(t.R>0){cb.w++;cb.gW+=t.R}else if(t.R<0){cb.l++;cb.gL+=-t.R}
+  cb.netR=Math.round((cb.netR+(t.R||0))*100)/100;
+  if(t.result==="loss"){
+    const key=causeKeyOf(t);
+    L.lastLossAt[t.sym]=now;
+    const per=L.counts[t.sym]||(L.counts[t.sym]={});
+    per[key]=(per[key]||0)+1;
+    const lbl=U(t.sym)?U(t.sym).label:t.sym;
+    L.log.unshift({ts:now,text:"خسارة "+lbl+" — سبب "+key+" (مرة "+per[key]+") · تركيبة: "+combo});
+    if(per[key]===2&&CAUSE_GATE[key]){
+      L.promoted[t.sym+":"+key]={since:now,rule:CAUSE_GATE[key].rule};
+      L.log.unshift({ts:now,text:"⬆ ترقية بوابة صلبة على "+lbl+": "+CAUSE_GATE[key].rule+" (سبب "+key+" اتكرر مرتين)"});
+    }
+    if(per[key]>=3){
+      L.bans[t.sym]=now+24*3600000;
+      L.log.unshift({ts:now,text:"⛔ منع "+lbl+" لمدة 24 ساعة — 3 خسائر بنفس السبب ("+key+")"});
+    }
+  }else if(t.result==="win"){
+    L.log.unshift({ts:now,text:"فوز "+(U(t.sym)?U(t.sym).label:t.sym)+" "+fmtR(t.R)+" — تركيبة ناجحة: "+combo+" (وزنها "+comboWeight(combo,st)+")"});
+  }
+  L.log=L.log.slice(0,120);
+  return L;
+}
+function learn20Veto(u,sig,store){
+  const st=store||S;const L=learn20Init(st);const now=Date.now();
+  if(L.manualOff[u.id])return{veto:true,reason:"الرمز موقوف بأمر خالد"};
+  if(L.bans[u.id]&&L.bans[u.id]>now)return{veto:true,reason:"الرمز ممنوع 24 ساعة (3 خسائر بنفس السبب) — يرجع "+fmtT(L.bans[u.id])};
+  if(L.lastLossAt[u.id]&&now-L.lastLossAt[u.id]<5*60000)return{veto:true,reason:"حظر 5 دقائق بعد خسارة (عقلية نظيفة)"};
+  if(sig&&sig.combo&&comboWeight(sig.combo,st)===0)return{veto:true,reason:"تركيبة أدوات مجمّدة (خاسرة بالأدلة): "+sig.combo};
+  for(const pk of Object.keys(L.promoted)){
+    const[sym,key]=pk.split(":");if(sym!==u.id)continue;
+    const g=CAUSE_GATE[key];if(g&&sig&&!g.test(u,sig))return{veto:true,reason:"بوابة مترقية ("+key+"): "+g.rule};
+  }
+  return{veto:false};
+}
+function khaledGate(){
+  /* real-account gate: beat Khaled's manual record — >=70% wins on >=50 trades, net positive */
+  const s=statsOf(S.closedTrades);
+  const passed=s.decided>=50&&s.winPct!=null&&s.winPct>=70&&s.netR>0;
+  return{...s,passed,need:Math.max(0,50-s.decided)};
+}
+function dailySummaryText(){
+  const pl=dailyPL(S.closedTrades,Date.now());const g=khaledGate();
+  const L=learn20Init();const day=dayKey(Date.now());
+  const logs=L.log.filter(x=>dayKey(x.ts)===day);
+  const prom=Object.keys(L.promoted).length,bans=Object.keys(L.bans).filter(k=>L.bans[k]>Date.now()).length;
+  return"ملخص اليوم (ورقي): دخلت "+tradesOpenedToday()+" صفقة · قفلت "+pl.n+" ("+pl.w+" فوز / "+pl.l+" خسارة / "+pl.be+" تعادل) · صافي "+fmtR(pl.R)+"\n"+
+    "اتعلمت النهاردة: "+(logs.length?logs.slice(0,4).map(x=>x.text).join(" · "):"لسه مفيش نتيجة مقفولة النهاردة")+"\n"+
+    "بوابات مترقية شغالة: "+prom+" · رموز ممنوعة: "+bans+"\n"+
+    "بوابة الحساب الحقيقي (أحسن من أدائك اليدوي): فوز ≥70% على ≥50 صفقة بصافي موجب — حاليًا "+g.decided+"/50 صفقة محسومة، فوز "+(g.winPct==null?"—":g.winPct+"%")+"، صافي "+fmtR(g.netR)+" → "+(g.passed?"عدّيتها ✅":"لسه ما عدّيتهاش — ورقي بس");
+}
+function zonesText(){
+  const st=M[focusId];const rz=reversalZones(st.candles[15]||[]);
+  if(!rz.zones.length)return"على "+st.u.label+" لسه ما فيش منطقة انعكاس مكتملة (محتاج أدوات من مدرستين على الأقل تجتمع).";
+  const px=st.tick;
+  return"مناطق الانعكاس اللي رسمتها على "+st.u.label+" (سعر "+fmtPx(px)+"):\n"+rz.zones.slice(0,5).map(z=>"• "+fmtPx(z.lo)+"–"+fmtPx(z.hi)+" — "+z.schools.join(" + ")+" ("+z.tags.join("، ")+") · وزن التركيبة "+comboWeight(z.combo)).join("\n");
+}
+
 /* ---------- books layer (2026-12-18): Wyckoff volume, Livermore pivot, Carret/Selden breaker ---------- */
 function volumeRatio(cs){
   /* Wyckoff: last CLOSED candle volume vs avg of previous 20; null when volume data absent (e.g. forex) */
@@ -643,7 +882,7 @@ function settleTrade(trade,cs){
     if(secure&&risk){
       const barPeak=trade.side>0?(c.h-trade.entry)/risk:(trade.entry-c.l)/risk;
       if(barPeak>peakR)peakR=barPeak;
-      if(!secured&&peakR>=1){stop=trade.entry;secured=true}
+      if(!secured&&peakR>=(trade.secureBEAt||1)){stop=trade.entry;secured=true}
       if(!partial&&trade.securePartial!==false&&peakR>=1.5){banked+=rest*0.5*1.5;rest=rest*0.5;partial=true}
       if(secured&&trade.secureTrail===true){
         const sw=swingPoints(seen,3);
@@ -769,7 +1008,7 @@ function mergeCandles(existing,fresh,cap){
 }
 /* ================= persistent state + learning ================= */
 const LS14="ta14_state",LS2="ta_state_v2";
-let S={openTrades:[],closedTrades:[],settings:{account:1000,riskPct:1,dailyLossPct:3,stopBufAtr:0.3,dailyCap:0,labUrl:"http://127.0.0.1:8000"},chat:[],prefs:{focusLock:null,excludeKinds:[],watchKinds:null,zoomBias:0,note:""},params:{volThresh:1.5,volFilterHard:false,retestOn:true,closedBarOnly:true,crowdHard:true,securePartial:false,secureTrail:false,tfWeights:{1:1,5:1,15:1},zoomBias:0},journal:[],mistakes:[],library:[],paramLog:[],reviewGate:{},pendingReviews:[],pendingCmd:null,bookStats:{},knowledgeChunks:[],brainCtx:{lastSym:null,lastTopic:null},lastVisit:null};
+let S={openTrades:[],closedTrades:[],settings:{account:1000,riskPct:1,dailyLossPct:3,stopBufAtr:0.3,dailyCap:0,labUrl:"http://127.0.0.1:8000"},chat:[],prefs:{focusLock:null,excludeKinds:[],watchKinds:null,zoomBias:0,note:""},params:{volThresh:1.5,volFilterHard:false,retestOn:true,closedBarOnly:true,crowdHard:true,securePartial:false,secureTrail:false,tfWeights:{1:1,5:1,15:1},zoomBias:0,targetR:1.25},journal:[],mistakes:[],library:[],paramLog:[],reviewGate:{},pendingReviews:[],pendingCmd:null,bookStats:{},knowledgeChunks:[],brainCtx:{lastSym:null,lastTopic:null},lastVisit:null};
 try{const a=localStorage.getItem(LS14);if(a)S=Object.assign(S,JSON.parse(a));else{const b=localStorage.getItem(LS2);if(b){const o=JSON.parse(b);S.openTrades=o.openTrades||[];S.closedTrades=o.closedTrades||[];S.settings=o.settings||S.settings}}}catch(e){}
 const idb={db:null,
  open(){return new Promise(res=>{try{const r=indexedDB.open("ta14",1);r.onupgradeneeded=()=>{r.result.createObjectStore("kv")};r.onsuccess=()=>{idb.db=r.result;res(true)};r.onerror=()=>res(false)}catch(e){res(false)}})},
@@ -777,7 +1016,7 @@ const idb={db:null,
  get(k){return new Promise(res=>{if(!idb.db)return res(null);try{const rq=idb.db.transaction("kv").objectStore("kv").get(k);rq.onsuccess=()=>res(rq.result||null);rq.onerror=()=>res(null)}catch(e){res(null)}})}
 };
 let saveTimer=null;
-function migrateState(){S.settings=Object.assign({account:1000,riskPct:1,dailyLossPct:3,stopBufAtr:0.3,dailyCap:0,labUrl:"http://127.0.0.1:8000"},S.settings||{});S.params=Object.assign({volThresh:1.5,volFilterHard:false,retestOn:true,closedBarOnly:true,crowdHard:true,securePartial:false,secureTrail:false,tfWeights:{1:1,5:1,15:1},zoomBias:0},S.params||{});S.prefs=Object.assign({focusLock:null,excludeKinds:[],watchKinds:null,zoomBias:0,note:""},S.prefs||{});S.reviewGate=S.reviewGate||{};S.pendingReviews=S.pendingReviews||[];S.pendingCmd=S.pendingCmd||null;S.bookStats=S.bookStats||{};S.knowledgeChunks=S.knowledgeChunks||[];S.brainCtx=S.brainCtx||{lastSym:null,lastTopic:null}}
+function migrateState(){S.settings=Object.assign({account:1000,riskPct:1,dailyLossPct:3,stopBufAtr:0.3,dailyCap:0,labUrl:"http://127.0.0.1:8000"},S.settings||{});S.params=Object.assign({volThresh:1.5,volFilterHard:false,retestOn:true,closedBarOnly:true,crowdHard:true,securePartial:false,secureTrail:false,tfWeights:{1:1,5:1,15:1},zoomBias:0,targetR:1.25},S.params||{});learn20Init(S);S.prefs=Object.assign({focusLock:null,excludeKinds:[],watchKinds:null,zoomBias:0,note:""},S.prefs||{});S.reviewGate=S.reviewGate||{};S.pendingReviews=S.pendingReviews||[];S.pendingCmd=S.pendingCmd||null;S.bookStats=S.bookStats||{};S.knowledgeChunks=S.knowledgeChunks||[];S.brainCtx=S.brainCtx||{lastSym:null,lastTopic:null}}
 migrateState();
 function save(){try{localStorage.setItem(LS14,JSON.stringify(S))}catch(e){}clearTimeout(saveTimer);saveTimer=setTimeout(()=>idb.put("state",JSON.parse(JSON.stringify(S))),400)}
 async function loadIDB(){await idb.open();const v=await idb.get("state");if(v&&v.params){S=Object.assign(S,v);migrateState();return true}return false}
@@ -803,8 +1042,8 @@ function dailyGuard(){
   const breaker=consec>=2;
   const cap=S.settings.dailyCap||0;const openedToday=tradesOpenedToday();
   const capHit=cap>0&&openedToday>=cap;
-  const blocked=pl.R<=-limitR||breaker||S.openTrades.length>=2||capHit;
-  const val={pl,limitR,blocked,consec,breaker,capHit,openedToday,reason:breaker?"خسارتين متتاليتين — قاطع Carret/Selden":pl.R<=-limitR?"حد خسارة اليوم":capHit?"حد صفقات اليوم ("+cap+")":S.openTrades.length>=2?"مركزين مفتوحين (حد Carret)":""};
+  const blocked=pl.R<=-5||pl.R<=-limitR||breaker||S.openTrades.length>=2||capHit;
+  const val={pl,limitR,blocked,consec,breaker,capHit,openedToday,reason:pl.R<=-5?"قاطع -5R اليومي":breaker?"خسارتين متتاليتين — قاطع Carret/Selden":pl.R<=-limitR?"حد خسارة اليوم":capHit?"حد صفقات اليوم ("+cap+")":S.openTrades.length>=2?"مركزين مفتوحين (حد Carret)":""};
   dailyGuardCache={key,val};return val;
 }
 /* ---------- ta-v16 loss self-review loop (Khaled 2026-12-18 18:52) ----------
@@ -855,8 +1094,9 @@ function activeMistake(sigText,store){const st=store||S;const now=Date.now();ret
 function mistakeVeto(u,sig,tf,store){
   const st=store||S;
   if(!sig||!sig.ok)return{veto:true,reason:sig?sig.reason:"بيانات"};
-  const cr=costRFor(u,sig);if(cr>0.25)return{veto:true,reason:"كلفة "+cr.toFixed(2)+"R > 0.25R",costR:cr};
-  if(sig.rr<2)return{veto:true,reason:"عائد أقل من 2R",costR:cr};
+  const cr=costRFor(u,sig);
+  if(sig.kind==="zone"){if(cr>0.5)return{veto:true,reason:"كلفة "+cr.toFixed(2)+"R > 0.5R (منطقة)",costR:cr};if(sig.rr<1)return{veto:true,reason:"عائد أقل من 1R",costR:cr};}
+  else{if(cr>0.25)return{veto:true,reason:"كلفة "+cr.toFixed(2)+"R > 0.25R",costR:cr};if(sig.rr<2)return{veto:true,reason:"عائد أقل من 2R",costR:cr};}
   const fake={sym:u.id,tf,pattern:sig.ch&&sig.ch.name?sig.ch.name:(sig.cp?sig.cp.name:""),volOk:!!sig.volOk,side:sig.side};
   const m=activeMistake(tradeSignature(fake),st);
   if(m)return{veto:true,reason:"خطأ مسجل ممنوع تكراره: "+m.rule,costR:cr,mistake:m};
@@ -1018,7 +1258,15 @@ function scoreSetup(st,tf){
   const t4=htfTrendCached(st,"h4"),t1=htfTrendCached(st,"h1");
   const sb=structureBreaksCached(st,tf);
   const conf=tf===1?confluenceCached(st,15):confluenceCached(st,tf);
-  const sig=tf===1?signal1m(cs,st.candles[15],st.h1,st.h4,st.u,{stopBuf:S.settings.stopBufAtr,retestOn:S.params.retestOn,volHard:S.params.volFilterHard,volThresh:S.params.volThresh,closedBarOnly:S.params.closedBarOnly,crowdHard:S.params.crowdHard,t1,t4,sb,conf15:conf,sw:swingPointsCached(st,1)}):scalpSignal(cs,st.h1,st.h4,tf,{t1,t4,sb,conf,sw:swingPointsCached(st,tf)});
+  let sig;
+  if(tf===1){
+    const rz=reversalZones(st.candles[15]);st.rz20=rz;
+    /* FX 1m from Yahoo is degenerate (o=h=l=c) — triggers run on 5m bars there */
+    const trigCs=st.u.kind==="fx"?(st.candles[5]&&st.candles[5].length>=60?st.candles[5]:cs):cs;
+    const zs=zoneSignal1m(trigCs,st.candles[15],st.h1,st.h4,st.u,{t1,sb:trigCs===cs?sb:undefined,rz,targetR:S.params.targetR||1.25,trigTf:trigCs===cs?1:5});
+    sig=zs.ok?zs:signal1m(cs,st.candles[15],st.h1,st.h4,st.u,{stopBuf:S.settings.stopBufAtr,retestOn:S.params.retestOn,volHard:S.params.volFilterHard,volThresh:S.params.volThresh,closedBarOnly:S.params.closedBarOnly,crowdHard:S.params.crowdHard,t1,t4,sb,conf15:conf,sw:swingPointsCached(st,1)});
+    if(!zs.ok&&sig.ok)sig.zoneMiss=zs.reason;
+  }else sig=scalpSignal(cs,st.h1,st.h4,tf,{t1,t4,sb,conf,sw:swingPointsCached(st,tf)});
   let score=0;
   if(t4)score+=22;if(t4&&t1===t4)score+=10;if(t4&&t1===-t4)score-=18;
   const atr=conf.atr||atr14(cs)||1;const px=cs[cs.length-1].c;
@@ -1031,8 +1279,10 @@ function scoreSetup(st,tf){
   if(sig.ok){
     score+=55;const cr=costRFor(st.u,sig);score+=clamp(16-cr*22,0,16);if(sig.pivot)score+=6;if(sig.volOk)score+=5;if(sig.retest)score+=8;
     veto=mistakeVeto(st.u,sig,tf);
+    if(!veto.veto){const lv=learn20Veto(st.u,sig);if(lv.veto)veto=lv;}
     const g=dailyGuard();
     tradable=tf===1&&!veto.veto&&!g.blocked&&!openTradeFor(st.u.id)&&!reviewBlocked(st.u.id);
+    if(sig.kind==="zone")score+=10+(sig.zoneScore||0)*4+(sig.comboW?Math.round((sig.comboW-1)*10):0);
     if(veto.veto)score-=18;
   }
   score*=S.params.tfWeights[tf]||1;
@@ -1074,9 +1324,9 @@ function maybeOpenTrades(){
     const st=M[u.id];const ev=st.eval[1];if(!ev||!ev.tradable||!ev.sig||!ev.sig.ok)continue;
     const sig=ev.sig;const g=dailyGuard();if(g.blocked||reviewBlocked(u.id))continue;
     const eff=effectiveRiskPct(S); /* Clason shield may halve risk */
-    const t={sym:u.id,side:sig.side,entry:sig.entry,stop:sig.stop,origStop:sig.stop,tp:sig.target,openedAt:Date.now(),tf:1,rr:sig.rr,timeStop:sig.timeStop,tags:sig.near.tags,pattern:(sig.retest?"إعادة اختبار ":"")+(sig.su&&sig.su.name?sig.su.name+" ":"")+(sig.ch.name||sig.cp.name||""),volRatio:sig.volRatio,volOk:!!sig.volOk,pivot:!!sig.pivot,retest:!!sig.retest,costR:Math.round(costRFor(u,sig)*100)/100,secure:true,securePartial:S.params.securePartial,secureTrail:S.params.secureTrail,peakR:0,securedBE:false,partialDone:false,bankedR:0,restFrac:1,atr15:sig.atr15,extAtr:sig.extAtr,trendW:sig.t4,riskPctAtEntry:eff.riskPct,books:sig.books||[],confidence:sig.confidence??null};
+    const t={sym:u.id,side:sig.side,entry:sig.entry,stop:sig.stop,origStop:sig.stop,tp:sig.target,openedAt:Date.now(),tf:1,rr:sig.rr,timeStop:sig.timeStop,secureBEAt:sig.secureBEAt||1,kind:sig.kind||"confluence",combo:sig.combo||null,zoneScore:sig.zoneScore||null,tags:(sig.tags||(sig.near?sig.near.tags:[])),pattern:(sig.retest?"إعادة اختبار ":"")+(sig.su&&sig.su.name?sig.su.name+" ":"")+(sig.ch.name||sig.cp.name||""),volRatio:sig.volRatio,volOk:!!sig.volOk,pivot:!!sig.pivot,retest:!!sig.retest,costR:Math.round(costRFor(u,sig)*100)/100,secure:true,securePartial:S.params.securePartial,secureTrail:S.params.secureTrail,peakR:0,securedBE:false,partialDone:false,bankedR:0,restFrac:1,atr15:sig.atr15,extAtr:sig.extAtr,trendW:sig.t4,riskPctAtEntry:eff.riskPct,books:sig.books||[],confidence:sig.confidence??null};
     S.openTrades.push(t);save();markDirty();
-    addChat("ag","فتحت صفقة ورقية 1m "+(t.side>0?"شراء":"بيع")+" على "+u.label+" @ "+fmtPx(t.entry)+" — وقف "+fmtPx(t.stop)+"، هدف "+fmtPx(t.tp)+" ("+t.rr+"R) عند تقاطع "+t.tags.join(" + ")+(t.confidence!=null?" · ثقة إشارة "+t.confidence+"%":"")+". التأمين: تعادل عند +1R"+(t.securePartial?"، جني جزئي عند +1.5R":"")+(t.secureTrail?"، وقف متحرك خلف بنية 1m":"")+(eff.shield?". درع بابل مفعّل: المخاطرة "+eff.riskPct+"%":"")+".",true);
+    addChat("ag","فتحت صفقة ورقية 1m "+(t.side>0?"شراء":"بيع")+" على "+u.label+" @ "+fmtPx(t.entry)+" — وقف "+fmtPx(t.stop)+"، هدف "+fmtPx(t.tp)+" ("+t.rr+"R) "+(t.kind==="zone"?"عند منطقة انعكاس (":"عند تقاطع (")+t.tags.join(" + ")+")"+(t.combo?" · تركيبة: "+t.combo:"")+(t.confidence!=null?" · ثقة إشارة "+t.confidence+"%":"")+". التأمين: تعادل عند +"+(t.secureBEAt||1)+"R"+(t.securePartial?"، جني جزئي عند +1.5R":"")+(t.secureTrail?"، وقف متحرك خلف بنية 1m":"")+(eff.shield?". درع بابل مفعّل: المخاطرة "+eff.riskPct+"%":"")+".",true);
   }
 }
 function closeTrade(t,exit,R,result,reason,at){
@@ -1084,9 +1334,9 @@ function closeTrade(t,exit,R,result,reason,at){
   const initStop=t.origStop!=null?t.origStop:t.stop;
   const finalR=Math.round(R*100)/100;
   const finalRes=finalR>0?"win":finalR<0?"loss":"be"; /* BE exits are neither win nor loss */
-  const closed={sym:t.sym,side:t.side,entry:t.entry,stop:initStop,exitStop:t.stop,tp:t.tp,exit,R:finalR,result:finalRes,reason,openedAt:t.openedAt,closedAt:at||Date.now(),tf:t.tf,pattern:t.pattern||"",volRatio:t.volRatio??null,volOk:!!t.volOk,pivot:!!t.pivot,retest:!!t.retest,costR:t.costR??null,peakR:t.peakR||0,securedBE:!!t.securedBE,partialDone:!!t.partialDone,bankedR:t.bankedR||0,atr15:t.atr15??null,extAtr:t.extAtr??null,trendW:t.trendW??null,trendWAtExit:htfTrend(M[t.sym].h4),barsHeld:M[t.sym].candles[1].filter(c=>c.t*1000>t.openedAt).length,books:t.books||[],confidence:t.confidence??null};
+  const closed={sym:t.sym,side:t.side,entry:t.entry,stop:initStop,exitStop:t.stop,tp:t.tp,exit,R:finalR,result:finalRes,reason,openedAt:t.openedAt,closedAt:at||Date.now(),tf:t.tf,pattern:t.pattern||"",volRatio:t.volRatio??null,volOk:!!t.volOk,pivot:!!t.pivot,retest:!!t.retest,costR:t.costR??null,peakR:t.peakR||0,securedBE:!!t.securedBE,partialDone:!!t.partialDone,bankedR:t.bankedR||0,atr15:t.atr15??null,extAtr:t.extAtr??null,trendW:t.trendW??null,trendWAtExit:htfTrend(M[t.sym].h4),barsHeld:M[t.sym].candles[1].filter(c=>c.t*1000>t.openedAt).length,books:t.books||[],confidence:t.confidence??null,kind:t.kind||null,combo:t.combo||null,zoneScore:t.zoneScore||null,secureBEAt:t.secureBEAt||1};
   S.closedTrades.unshift(closed);S.closedTrades=S.closedTrades.slice(0,200);
-  const j=learnFromClose(closed);save();markDirty();
+  const j=learnFromClose(closed);learn20OnClose(closed);save();markDirty();
   const icon=finalRes==="win"?"✅":finalRes==="loss"?"❌":"➖";
   addChat("ag",icon+" قفلت ورقي "+U(t.sym).label+" "+reason+" @ "+fmtPx(exit)+" ("+fmtR(closed.R)+"). "+j.lesson,true);
 }
@@ -1099,7 +1349,7 @@ function checkTradesTick(){
     if(t.secure&&risk){
       const curR=tradeR(t,px);
       if(curR>(t.peakR||0))t.peakR=curR;
-      if(!t.securedBE&&t.peakR>=1){t.stop=t.entry;t.securedBE=true;save();markDirty();addChat("ag","أمّنت صفقة "+U(t.sym).label+": الوقف اتنقل لنقطة التعادل عند +1R — الصفقة ما ترجعش لخسارة.",true)}
+      if(!t.securedBE&&t.peakR>=(t.secureBEAt||1)){t.stop=t.entry;t.securedBE=true;save();markDirty();addChat("ag","أمّنت صفقة "+U(t.sym).label+": الوقف اتنقل لنقطة التعادل عند +"+(t.secureBEAt||1)+"R — الصفقة ما ترجعش لخسارة.",true)}
       if(!t.partialDone&&t.securePartial!==false&&t.peakR>=1.5){t.bankedR=(t.bankedR||0)+(t.restFrac||1)*0.5*1.5;t.restFrac=(t.restFrac||1)*0.5;t.partialDone=true;save();markDirty();addChat("ag","جنيت جزئيًا من "+U(t.sym).label+" عند +1.5R (نص المركز اتقفل ربحًا) والباقي مكمل للهدف.",true)}
       if(t.securedBE&&t.secureTrail===true){
         const sw=swingPointsCached(st,1);
@@ -1246,6 +1496,24 @@ function draw(nowMs){
   }
   const strongClusters=conf.clusters.filter(c=>c.schools.length>=2);
   batchLines(strongClusters.map(c=>c.v),"rgba(245,179,1,.85)",2);
+  /* ta-v20: reversal zones (multi-school bands) + trendlines, drawn by the agent */
+  const rz20=st.rz20||(st.rz20=reversalZones(st.candles[15]||[]));
+  (rz20.zones||[]).slice(0,6).forEach(z=>{
+    if(z.hi<view.lo||z.lo>view.hi)return;
+    const y1=Y(Math.min(z.hi,view.hi)),y2=Y(Math.max(z.lo,view.lo));
+    const demand=px!=null&&z.hi<=px+atr*0.2;
+    ctx.fillStyle=demand?"rgba(34,197,94,.13)":"rgba(239,68,68,.13)";
+    ctx.fillRect(0,y1,plotW,Math.max(3,y2-y1));
+    ctx.strokeStyle=demand?"rgba(34,197,94,.5)":"rgba(239,68,68,.5)";ctx.lineWidth=1;
+    ctx.strokeRect(0,y1,plotW,Math.max(3,y2-y1));
+    labels.push({y:(y1+y2)/2,t:"منطقة "+z.schools.join("+")+" "+fmtPx(z.lo)+"–"+fmtPx(z.hi),c:demand?"#22c55e":"#ef4444",strong:true});
+  });
+  (rz20.tls||[]).forEach(tl=>{
+    const i0=Math.max(tl.a.i,startI);const x1=X(i0),y1=Y(tl.b.v+tl.slope*(i0-tl.b.i));
+    const x2=plotW,y2=Y(tl.vNow);
+    ctx.strokeStyle="rgba(56,189,248,.45)";ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(Math.max(0,x1),y1);ctx.lineTo(x2,y2);ctx.stroke();
+    labels.push({y:clamp(y2,topH+10,topH+plotH-10),t:tl.kind+" "+fmtPx(tl.vNow),c:"#38bdf8"});
+  });
   strongClusters.forEach(c=>{if(c.v>=view.lo&&c.v<=view.hi)labels.push({y:Y(c.v),t:c.tags.join("+")+" "+fmtPx(c.v),c:"#f5b301",strong:true})});
   /* EMA21/50 */
   const e21=emaCached(st,focusTf,21),e50=emaCached(st,focusTf,50);
@@ -1376,6 +1644,54 @@ function connectWS(){
   ws.onclose=()=>{wsTickerSub=false;wsOhlcSub=null;setTimeout(connectWS,wsRetry);wsRetry=Math.min(wsRetry*2,30000)};
   ws.onerror=()=>{};
 }
+
+/* ================= ta-v20 panels: decisions / trades / learning / summary ================= */
+const panelEl=document.getElementById("panel");let panelTab=null;
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function renderPanel(){
+  if(!panelTab){panelEl.classList.remove("open");panelEl.setAttribute("aria-hidden","true");return}
+  panelEl.classList.add("open");panelEl.setAttribute("aria-hidden","false");
+  let h="";
+  if(panelTab==="decisions"){
+    h+="<h4>قراراتي دلوقتي — ليه داخل وليه رافض</h4>";
+    for(const u of UNIVERSE){
+      const st=M[u.id];const ev=st.eval[1];const ms=marketStatusFor(u.id);
+      const trade=openTradeFor(u.id);
+      let line;
+      if(trade){const px=st.tick;line="داخل "+(trade.side>0?"شراء":"بيع")+" @ "+fmtPx(trade.entry)+" · وقف "+fmtPx(trade.stop)+" · هدف "+fmtPx(trade.tp)+(px!=null?" · "+fmtR(tradeR(trade,px)):"")+(trade.combo?" · "+esc(trade.combo):"");}
+      else if(!ms.open)line="السوق مقفول — هرجع مع الفتح";
+      else if(ev&&ev.sig&&ev.sig.ok)line="إشارة "+(ev.sig.kind==="zone"?"منطقة انعكاس":"تقاطع")+" "+(ev.sig.side>0?"شراء":"بيع")+" "+ev.sig.rr+"R"+(ev.tradable?" — بنفذ":" — مرفوضة: "+esc(ev.veto?ev.veto.reason:reviewBlocked(u.id)?"بوابة مراجعة خسارة":dailyGuard().reason));
+      else if(ev&&ev.sig)line="رافض: "+esc(ev.sig.reason==="منطقة"?"السعر مش عند منطقة انعكاس":ev.sig.reason==="زناد"?"عند المنطقة ومستني زناد رفض/ابتلاع 1m":ev.sig.reason==="اتجاه"?"اتجاه 15m و1h مش متفقين":ev.sig.reason);
+      else line="بيانات بتتحمّل";
+      h+="<div class='row'><b>"+esc(u.label)+"</b> <span class='dim'>"+fmtPx(st.tick)+"</span><br>"+esc(line)+"</div>";
+    }
+  }else if(panelTab==="trades"){
+    h+="<h4>سجل صفقاتي (ورقي)</h4>";
+    if(S.openTrades.length)h+=S.openTrades.map(t=>"<div class='row'>⏳ "+esc(U(t.sym).label)+" "+(t.side>0?"شراء":"بيع")+" @ "+fmtPx(t.entry)+" · وقف "+fmtPx(t.stop)+" · هدف "+fmtPx(t.tp)+(t.combo?"<br><span class='dim'>"+esc(t.combo)+"</span>":"")+"</div>").join("");
+    h+=S.closedTrades.slice(0,15).map(t=>"<div class='row'>"+(t.result==="win"?"✅":t.result==="loss"?"❌":"➖")+" "+esc(U(t.sym)?U(t.sym).label:t.sym)+" "+fmtR(t.R)+" · "+esc(t.reason||"")+" <span class='dim'>"+fmtDT(t.closedAt)+"</span>"+(t.combo?"<br><span class='dim'>"+esc(t.combo)+"</span>":"")+"</div>").join("")||"<div class='row dim'>لسه مفيش صفقات مقفولة</div>";
+  }else if(panelTab==="learn"){
+    const L=learn20Init();const g=khaledGate();
+    h+="<h4>تعلّمي — بوابات مترقية ومنع تكرار</h4>";
+    const prom=Object.entries(L.promoted);
+    h+=prom.length?prom.map(([k,v])=>"<div class='row'>⬆ "+esc(U(k.split(":")[0])?U(k.split(":")[0]).label:k.split(":")[0])+" — "+esc(v.rule)+"</div>").join(""):"<div class='row dim'>لسه مفيش بوابة اترقت (بتترقى عند تكرار نفس سبب الخسارة مرتين)</div>";
+    const bans=Object.entries(L.bans).filter(([k,v])=>v>Date.now());
+    if(bans.length)h+=bans.map(([k,v])=>"<div class='row'>⛔ "+esc(U(k)?U(k).label:k)+" ممنوع لحد "+fmtDT(v)+"</div>").join("");
+    const combos=Object.entries(L.combos).sort((a,b)=>b[1].netR-a[1].netR).slice(0,6);
+    if(combos.length)h+="<h4>تركيبات الأدوات (الأقوى أولًا)</h4>"+combos.map(([k,c])=>"<div class='row'>"+esc(k)+" — "+c.n+" صفقة · "+fmtR(c.netR)+" · وزن "+comboWeight(k)+"</div>").join("");
+    h+="<h4>سجل التعلم</h4>"+(L.log.slice(0,10).map(x=>"<div class='row'>"+esc(x.text)+" <span class='dim'>"+fmtT(x.ts)+"</span></div>").join("")||"<div class='row dim'>لسه مفيش دروس مسجلة</div>");
+    h+="<div class='row'>بوابة الحساب الحقيقي: "+g.decided+"/50 · فوز "+(g.winPct==null?"—":g.winPct+"%")+" · "+fmtR(g.netR)+" → "+(g.passed?"عدّيتها ✅":"ورقي بس")+"</div>";
+  }else{
+    h+="<h4>ملخص اليوم</h4><div class='row'>"+esc(dailySummaryText()).replace(/\n/g,"<br>")+"</div>";
+  }
+  panelEl.innerHTML=h;
+}
+document.querySelectorAll("#bar button").forEach(b=>b.onclick=()=>{
+  const t=b.getAttribute("data-p");
+  panelTab=panelTab===t?null:t;
+  document.querySelectorAll("#bar button").forEach(x=>x.classList.toggle("on",x.getAttribute("data-p")===panelTab));
+  renderPanel();markDirty();
+});
+
 /* ================= chat brain (local, live-data grounded) ================= */
 const chatEl=document.getElementById("chat"),msgsEl=document.getElementById("msgs"),txtEl=document.getElementById("txt");
 function renderChat(){msgsEl.innerHTML="";S.chat.slice(-60).forEach(m=>{const d=document.createElement("div");d.className="msg "+m.who;d.textContent=m.text;msgsEl.appendChild(d)});msgsEl.scrollTop=1e9;
@@ -1427,7 +1743,7 @@ const EVIDENCE={
   retestVol:"إعادة اختبار + حجم Wyckoff على الذهب: PF صافي 5.17 لكن n=5 فقط — واعدة وغير مثبتة",
   base:"التقاطع وحده (A-WIDE) مجمّعًا: PF صافي 0.63 (n=85) — الإشارة من غير زناد وحجم بتخسر صافيًا",
   breaker:"قاعدة Carret/Selden من مكتبتك: خسارتان متتاليتان = وقف اليوم، ولا مضاعفة مخاطرة بعد خسارة",
-  gate:"بوابة الاعتماد 80% فوز عند ≥2:1 على 30 صفقة أمامية — لسه ما اتحققتش، فكل حاجة ورقية",
+  gate:"بوابة الحساب الحقيقي عند خالد: فوز ≥70% على ≥50 صفقة بصافي موجب (أحسن من أدائه اليدوي 7–8 من 10) — لسه ما اتحققتش، فكل حاجة ورقية",
   securing:"باكتيست 1m (n=208): بدون تأمين −45.40R، تعادل وحده −44.17R (الأفضل، لم يُسئ لأي سوق)، +جني جزئي −45.24R، +وقف متحرك −50.22R — فاعتمدت التعادل وحده وقفلت الجزئي والمتحرك (قابلين للتفعيل بأمرك)"
 };
 function normDigits(str){return (str||"").replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d))}
@@ -1561,6 +1877,16 @@ function applyChatCommand(qRaw){
 function agentReply(qRaw){
   const cmdReply=applyChatCommand(qRaw);if(cmdReply)return cmdReply;
   const q=norm(normDigits(qRaw));const st=M[focusId];const has=(...ws)=>ws.some(w=>q.includes(norm(w)));
+  /* ta-v20 commands: target R, symbol on/off, zones, learning log, daily summary */
+  {const m=q.match(/الهدف\s*([0-9.]+)/)||q.match(/هدف\s*([0-9.]+)\s*r/);
+   if(m){const v=clamp(parseFloat(m[1]),1,1.5);S.params.targetR=v;logParam("targetR",null,v,"أمر خالد");save();return"تمام، هدف صفقات المناطق بقى "+v+"R (النطاق 1–1.5R، والتأمين عند +0.5R). هيتطبق على الصفقات الجاية."}}
+  if(has("مناطق","منطقة الانعكاس","المناطق"))return zonesText();
+  if(has("سجل التعلم","تعلمك","بواباتك","منعت")){const L=learn20Init();const prom=Object.entries(L.promoted);
+    return"سجل تعلّمي:\n"+(L.log.slice(0,8).map(x=>"• "+x.text).join("\n")||"لسه مفيش دروس — أول صفقة تقفل هتتسجل هنا.")+(prom.length?"\nبوابات مترقية شغالة:\n"+prom.map(([k,v])=>"⬆ "+(U(k.split(":")[0])?U(k.split(":")[0]).label:k.split(":")[0])+": "+v.rule).join("\n"):"");}
+  if(has("ملخص اليوم","ملخص","تقرير اليوم"))return dailySummaryText();
+  {const symOff=UNIVERSE.find(u=>q.includes(norm(u.label))||q.includes(u.id.toLowerCase()));
+   if(symOff&&has("وقف","اوقف","اقفل","عطل")){learn20Init().manualOff[symOff.id]=true;save();return"تمام، وقّفت التداول على "+symOff.label+" بأمرك. هراقبه على الشارت بس من غير دخول. قول «شغّل "+symOff.label+"» لما ترجعني."}
+   if(symOff&&has("شغل","رجع","فعل")){delete learn20Init().manualOff[symOff.id];save();return"تمام، شغّلت التداول على "+symOff.label+" تاني."}}
   /* preferences / commands */
   if(has("ركز على الدهب","ركز على الذهب","الدهب بس","ذهب بس")){S.prefs.focusLock="XAUUSD";save();return"تمام، ثبتّ التركيز على الدهب XAUUSD. هفضل أراقب باقي السوق في الخلفية، بس الشارت على الدهب. قول «ارجع حر» لو عايزني أتنقل لوحدي."}
   if(has("ارجع حر","حرر","شيل التركيز")){S.prefs.focusLock=null;manualId=null;save();return"تمام، رجعت حر — هتنقل لوحدي لأقوى إعداد سكالب مع الاتجاه."}
@@ -1611,7 +1937,7 @@ function agentReply(qRaw){
     try{const blob=new Blob([JSON.stringify({build:BUILD,exportedAt:new Date().toISOString(),state:S},null,2)],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="trading-agent-backup-"+dayKey(Date.now())+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return"صدّرت نسخة احتياطية JSON من سجل الصفقات، الأخطاء، المكتبة والإعدادات ✅"}catch(e){return"ما قدرتش أصدّر الملف في المتصفح ده: "+e.message}
   }
   if(has("كسبت كام","خسرت كام","حصيله","حصيلة","نتائج النهاردة","نتائج اليوم")){const pl=dailyPL(S.closedTrades,Date.now());const s=statsOf(S.closedTrades);return"حصيلة النهاردة (ورقي): فتحت "+tradesOpenedToday()+" صفقة، قفلت "+pl.n+" ("+pl.w+" فوز / "+pl.l+" خسارة / "+pl.be+" تعادل)، صافي "+fmtR(pl.R)+"، ومفتوح دلوقتي "+S.openTrades.length+".\nسجلي الكلي: "+s.n+" صفقة مقفولة، فوز "+(s.winPct==null?"—":s.winPct+"%")+"، صافي "+fmtR(s.netR)+". بوابة 80% عند ≥2:1 على 30 صفقة: لسه ما عدّتهاش — ورقي بس."}
-  if(has("احصائيات","نتائجك","فوز","بوابه","بوابة","80")){const s=statsOf(S.closedTrades);return"سجلي الورقي الأمامي: "+s.n+" صفقة مقفولة، فوز "+(s.winPct==null?"—":s.winPct+"%")+"، صافي "+fmtR(s.netR)+". بوابة الاعتماد: 80% فوز عند ≥2:1 على 30 صفقة أمامية على الأقل. لسه ما عدّتهاش — ورقي بس لحد ما أعديها بأرقام حقيقية."}
+  if(has("احصائيات","نتائجك","فوز","بوابه","بوابة","80","70")){const g=khaledGate();return"سجلي الورقي الأمامي: "+g.n+" صفقة مقفولة ("+g.decided+" محسومة)، فوز "+(g.winPct==null?"—":g.winPct+"%")+"، صافي "+fmtR(g.netR)+".\nبوابة حسابك الحقيقي: فوز ≥70% على ≥50 صفقة بصافي موجب — أنا عند "+g.decided+"/50، و"+(g.passed?"عدّيتها ✅":"لسه ما عدّيتهاش — ورقي بس، ومش هقرب من حسابك إلا لما أعديها بأرقام حقيقية.")}
   if(has("انزل","تنزيل","تثبيت","برنامج","موبايل","install"))return installPrompt?"اضغط علامة التنزيل الذهبية اللي رسمتها على ركن الشارت (أو من قائمة المتصفح «تثبيت التطبيق») وهيتثبت كبرنامج على شاشتك الرئيسية.":"أنا برنامج قابل للتثبيت: من Chrome اضغط ⋮ ← «إضافة إلى الشاشة الرئيسية»، ومن Safari زر المشاركة ← «إضافة إلى الشاشة الرئيسية». بعدها هفتح كبرنامج مستقل بشاشة كاملة.";
   if(has("فاكر","قلتلك","تفضيلاتي","ذاكره","ذاكرة")){const p=S.prefs;return"فاكر: "+(p.focusLock?"مركز على "+U(p.focusLock).label+" بأمرك. ":"مش مثبت على رمز — بتنقل لوحدي. ")+(p.excludeKinds.length?"مستبعد: "+p.excludeKinds.join("، ")+". ":"")+"زوم الشارت مضبوط على "+((p.zoomBias||0)<0?"مكبر":(p.zoomBias||0)>0?"مصغر":"الافتراضي")+". وآخر كلامنا محفوظ عندي عبر الجلسات ("+S.chat.length+" رسالة)."}
   if(has("انت مين","تقدر تعمل ايه","قدراتك","عقلك","ذكاء"))return"أنا إيجنت التداول بتاعك: بتابع السوق كل ثواني طول ما السوق مفتوح، برسم جان وفيبوناتشي وموري وCHOCH على الشارت بنفسي، بدوّر على سكالبينج مع الاتجاه بس، وبتعلم من كل صفقة وغلطة وبمنع تكرارها. كلامي معاك مبني على بياناتي الحية ومهارتي وذاكرتي المحفوظة عندي — مش نموذج خارجي مدفوع، فأنا شاطر في السوق وقراراتي وملفاتك، ولو سألتني بره نطاقي هقولك بصراحة.";
@@ -1974,7 +2300,7 @@ function runSelftest(){
   const eqTxt=equityCurveText([{closedAt:1,R:2},{closedAt:2,R:-1},{closedAt:3,R:-1},{closedAt:4,R:-1},{closedAt:5,R:1}]);
   ok("equityCurveText computes Max DD & Clason shield",eqTxt.includes("Max DD")&&eqTxt.includes("3.00R"));
   ok("offline LAB reply shows run command",agentReply("السباق الحي").includes("trading_agent_backend_1m.py"));
-  ok("BUILD is ta-v19",BUILD==="ta-v19");
+  ok("BUILD is ta-v20",BUILD==="ta-v20");
   /* ta-v19 new: backtest1m shape + crowd gate/confidence on signal1m */
   const mk1m=(n,base,step,wob)=>{const out=[];let px=base;for(let i=0;i<n;i++){const o=px;const c=px+step+Math.sin(i/5)*wob;out.push({t:1700000000+i*60,o,h:Math.max(o,c)+wob,l:Math.min(o,c)-wob,c,v:100+((i*37)%50)});px=c}return out};
   const b1cs=mk1m(400,100,0.002,0.03),b15cs=mk1m(240,100,0.012,0.03),b1hcs=mk1m(200,100,0.03,0.04),b4hcs=mk1m(120,100,0.08,0.05);
@@ -1983,6 +2309,14 @@ function runSelftest(){
   const s19=signal1m(b1cs,b15cs,b1hcs,b4hcs,U("XAUUSD"),{});
   ok("signal1m carries confidence 0-100 when ok",!s19.ok||(typeof s19.confidence==="number"&&s19.confidence>=0&&s19.confidence<=100&&Array.isArray(s19.books)));
   ok("signal1m crowd gate reason wired",(()=>{const spike1=mk1m(300,100,0.05,0.02);const sp15=Array.from({length:35},(_,i)=>({t:i*900,o:100+i*2,h:102+i*2,l:99.5+i*2,c:101.8+i*2,v:100}));const sg=signal1m(spike1,sp15,b1hcs,b4hcs,U("XAUUSD"),{crowdHard:true});return sg&&typeof sg.reason==="string"})());
+  /* ta-v20: zones engine + learning */
+  ok("sdZones finds demand after impulse",(()=>{const cs=[];let p=100;for(let i=0;i<36;i++){cs.push({t:i*900,o:p,h:p+0.3,l:p-0.3,c:p,v:10});p+=0.05}for(let i=0;i<4;i++){cs.push({t:(36+i)*900,o:101.5,h:101.7,l:101.3,c:101.5,v:10})}for(let i=0;i<5;i++){cs.push({t:(40+i)*900,o:101.5+i*2,h:103.5+i*2,l:101.4+i*2,c:103.4+i*2,v:10})}const z=sdZones(cs);return z.some(x=>x.kind==="طلب")})());
+  ok("reversalZones needs >=2 schools",(()=>{const cs=[];let p=100;for(let i=0;i<120;i++){p+=Math.sin(i/9)*0.4+0.05;cs.push({t:i*900,o:p,h:p+0.5,l:p-0.5,c:p+0.1,v:10})}const rz=reversalZones(cs);return rz.zones.every(z=>z.schools.length>=2)})());
+  ok("rejection1m bullish wick",(()=>{const cs=[{t:0,o:100,h:100.4,l:99.8,c:100.1,v:1},{t:60,o:100.1,h:100.3,l:99.9,c:100,v:1},{t:120,o:100,h:100.5,l:98.6,c:100.4,v:1},{t:180,o:100.4,h:100.6,l:100.2,c:100.5,v:1}];return rejection1m(cs,1).dir===1})());
+  ok("learn20 promotion at 2nd same-cause loss + ban at 3rd",(()=>{const store={settings:{riskPct:1},params:{volThresh:1.5,tfWeights:{1:1}},journal:[],mistakes:[],paramLog:[],reviewGate:{},pendingReviews:[],bookStats:{}};const mk=(i)=>({sym:"XAUUSD",side:1,entry:100,stop:99,tp:101.25,exit:99,R:-1,result:"loss",reason:"وقف",openedAt:i*1000,closedAt:Date.now()+i,tf:1,pattern:"رفض",volRatio:2,volOk:true,costR:0.3,peakR:0,combo:"طلب+فيبوناتشي"});learn20OnClose(mk(1),store);learn20OnClose(mk(2),store);const prom=!!store.learn20.promoted["XAUUSD:COST"];learn20OnClose(mk(3),store);const banned=store.learn20.bans.XAUUSD>Date.now();return prom&&banned})());
+  ok("learn20 veto blocks banned symbol",(()=>{const store={learn20:{counts:{},promoted:{},bans:{XAUUSD:Date.now()+3600000},lastLossAt:{},combos:{},log:[],manualOff:{}}};return learn20Veto(U("XAUUSD"),{ok:true,kind:"zone",entry:100,stop:99,combo:"x"},store).veto===true})());
+  ok("comboWeight freezes losing combo",(()=>{const store={learn20:{counts:{},promoted:{},bans:{},lastLossAt:{},combos:{"a+b":{n:12,w:2,l:10,gW:2,gL:10,netR:-8}},log:[],manualOff:{}}};return comboWeight("a+b",store)===0})());
+  ok("settleTrade BE at +0.5R for zone trades",(()=>{const tr={side:1,entry:100,stop:99,origStop:99,tp:101.25,openedAt:0,timeStop:10,secure:true,secureBEAt:0.5,securePartial:false,secureTrail:false};const cs=[{t:60,o:100,h:100.6,l:99.9,c:100.5},{t:120,o:100.5,h:100.55,l:99.95,c:100.0}];const s=settleTrade(tr,cs);return s&&s.R===0&&s.securedBE===true})());
   window.__SELFTEST_LINES=out;window.__TA14_SELFTEST={pass:out.filter(x=>x.startsWith("PASS")).length,fail:out.filter(x=>x.startsWith("FAIL")).length,lines:out};
   return out;
 }
