@@ -1,4 +1,4 @@
-const CACHE="ta-v17";
+const CACHE="ta-v19";
 const CORE=["./","index.html","manifest.json","icon.png","icon-512.png"];
 self.addEventListener("install",e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));
